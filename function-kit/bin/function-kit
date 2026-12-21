@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+python3 -I -B integrity.py
+exec java -Xss16m -Xmx512m -cp "build/friel-function-kit-1.0.0.jar:build/lib/*" org.friel.functions.FunctionKit "$@"

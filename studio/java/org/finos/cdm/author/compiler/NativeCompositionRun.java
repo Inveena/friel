@@ -1,0 +1,78 @@
+package org.finos.cdm.author.compiler;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.*;
+import org.finos.cdm.author.function.*;
+import org.finos.cdm.author.persistence.NativeCompositionRecords;
+import org.finos.cdm.author.validation.NativeCompositionValidator;
+import java.nio.file.*;
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.*;
+import static org.finos.cdm.author.persistence.NativeCompositionRecords.*;
+
+/** Local isolated sample coordinator. The selected native engines alone compute. */
+public final class NativeCompositionRun implements AutoCloseable {
+    @FunctionalInterface public interface Invoker {ObjectNode execute(JsonNode ref,ObjectNode inputs,Path artifacts)throws Exception;}
+    private final NativeCompositionRecords records;
+    private final NativeFunctionRevisions functions;
+    private final NativeCompositionValidator validator;
+    private final Invoker invoker;
+    private final ThreadPoolExecutor queue=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(2),task->{Thread t=new Thread(task,"friel-native-composition");t.setDaemon(true);return t;},new ThreadPoolExecutor.AbortPolicy());
+    private final Map<String,ObjectNode> progress=new ConcurrentHashMap<>();
+    public NativeCompositionRun(NativeCompositionRecords records,NativeFunctionRevisions functions)throws Exception {this(records,functions,functions::execute);}
+    public NativeCompositionRun(NativeCompositionRecords records,NativeFunctionRevisions functions,Invoker invoker)throws Exception {this.records=records;this.functions=functions;this.invoker=invoker;validator=new NativeCompositionValidator(functions);for(String id:records.ids()){Path dir=records.area(id).resolve("run-requests");if(Files.isDirectory(dir))try(var files=Files.list(dir)){for(Path f:files.filter(p->p.getFileName().toString().endsWith(".json")).toList()){ObjectNode ticket=read(f);Path result=result(id,ticket.path("runId").asText());if(!Files.exists(result))write(result,recover(id,ticket),true);}}}}
+    private ObjectNode recover(String id,ObjectNode ticket)throws Exception {
+        ObjectNode doc=records.load(id,ticket.path("composition").path("revision").asInt());if(!doc.path("contentHash").equals(ticket.path("composition").path("contentHash")))throw failure("PIN-001","Interrupted run composition pin differs.");
+        ObjectNode run=ticket.deepCopy().put("status","INTERRUPTED").put("message","The application stopped. Completed component evidence is retained; start a new run explicitly.");ArrayNode rows=run.putArray("components");Map<String,JsonNode> refs=new HashMap<>();for(JsonNode c:doc.path("instruction").path("stepOccurrences"))refs.put(c.path("id").asText(),c.path("function"));
+        for(JsonNode occurrence:ticket.path("topologicalOrder")){String component=uuid(occurrence.asText());Path file=records.area(id).resolve("run-artifacts/"+uuid(ticket.path("runId").asText())+"/"+component+"/component-run.json");
+            if(Files.exists(file)){ObjectNode row=read(file);if(!row.path("occurrenceId").equals(occurrence)||!row.path("function").equals(refs.get(component))||!row.path("inputHash").asText().equals(hash(row.path("inputs"))))throw failure("PIN-001","Interrupted component evidence differs from its selected function or inputs.");rows.add(row);}
+            else {ObjectNode row=rows.addObject().put("occurrenceId",component).put("status","INTERRUPTED");row.set("function",refs.get(component));}
+        }compact(run,false);return run;
+    }
+    private Path result(String id,String runId){return records.area(id).resolve("runs/"+uuid(runId)+".json");}
+    public synchronized ObjectNode start(String id,JsonNode request)throws Exception {
+        closed(request,"requestId","expectedRevision","compositionHash","inputs");String runId=uuid(request.path("requestId").asText());Path ticketPath=records.area(id).resolve("run-requests/"+runId+".json");
+        if(Files.exists(ticketPath)){ObjectNode prior=read(ticketPath);if(!prior.path("requestHash").asText().equals(hash(request)))throw new RuneFunctions.Failure(409,"CONFLICT-001","This run identity belongs to another request.");return status(id,runId);}
+        ObjectNode doc=records.load(id);if(!request.path("expectedRevision").equals(doc.path("packageRevision"))||!request.path("compositionHash").equals(doc.path("contentHash")))throw new RuneFunctions.Failure(409,"CONFLICT-001","The composition changed before this run.");
+        if(!doc.path("orchestrationLock").equals(records.orchestrationLock()))throw failure("PIN-001","The exact saved orchestration implementation is unavailable. Save a new composition revision explicitly.");
+        var analysis=validator.analyse(doc);if(!analysis.report().path("ready").asBoolean())throw failure("INCOMPLETE-001",analysis.report().path("findings").get(0).path("message").asText());if(!request.path("inputs").isObject()||request.path("inputs").toString().length()>262144)throw failure("LIMIT-001","Supply a composition input record within 256 KiB.");Set<String> allowed=new HashSet<>();for(JsonNode input:doc.path("composition").path("inputs"))allowed.add(input.path("id").asText());request.path("inputs").fieldNames().forEachRemaining(key->{if(!allowed.contains(key))throw failure("INPUT-001","This composition input is not declared.");});
+        for(var entry:analysis.definitions().entrySet()){JsonNode selected=null;for(JsonNode c:doc.path("instruction").path("stepOccurrences"))if(c.path("id").asText().equals(entry.getKey()))selected=c.path("function");if(!entry.getValue().path("dependencyLock").equals(functions.resolve(selected).path("dependencyLock")))throw failure("PIN-001","A selected function changed before admission.");}
+        ObjectNode ticket=object().put("schemaVersion","friel-native-composition-run/1").put("runId",runId).put("requestHash",hash(request)).put("createdAt",Instant.now().toString()).put("status","QUEUED");ticket.putObject("composition").put("id",id).put("revision",doc.path("packageRevision").asInt()).put("contentHash",doc.path("contentHash").asText());ticket.set("inputs",request.path("inputs").deepCopy());ticket.put("inputHash",hash(request.path("inputs")));ticket.set("topologicalOrder",analysis.report().path("topologicalOrder"));ObjectNode heads=ticket.putObject("functionHeads");for(JsonNode c:doc.path("instruction").path("stepOccurrences")){String functionId=c.path("function").path("functionId").asText();heads.put(functionId,functions.head(functionId).path("definitionHash").asText());}
+        ticket.set("orchestrationLock",doc.path("orchestrationLock"));ticket.putObject("orchestration").put("profile","native-composition/1").put("deadlineSeconds",600).put("execution","sequential isolated native Java; fresh values");write(ticketPath,ticket,true);progress.put(id+"/"+runId,ticket.deepCopy());
+        try{queue.execute(()->execute(id,runId,doc,analysis,ticket));}catch(RejectedExecutionException busy){progress.remove(id+"/"+runId);write(result(id,runId),ticket.deepCopy().put("status","INTERRUPTED").put("message","The bounded run queue is full. Start another run later."),true);throw new RuneFunctions.Failure(429,"BUSY-001","The bounded workflow queue is full.");}return ticket;
+    }
+    private void execute(String id,String runId,ObjectNode doc,NativeCompositionValidator.Analysis analysis,ObjectNode ticket){
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(600);ObjectNode run=ticket.deepCopy().put("status","RUNNING");ArrayNode components=run.putArray("components");Map<String,ObjectNode> outcomes=new HashMap<>();boolean failed=false,interrupted=false;
+        try{
+            Path artifacts=records.area(id).resolve("run-artifacts/"+runId);write(artifacts.resolve("composition.json"),doc,true);Map<String,JsonNode> selected=new HashMap<>();for(JsonNode c:doc.path("instruction").path("stepOccurrences"))selected.put(c.path("id").asText(),c.path("function"));
+            for(String occurrence:analysis.order()){
+                ObjectNode row=object().put("occurrenceId",occurrence).put("componentRunId",UUID.randomUUID().toString());row.set("function",selected.get(occurrence));ObjectNode inputs=object();ArrayNode provenance=row.putArray("inputSources");boolean blocked=false;
+                for(JsonNode b:doc.path("instruction").path("bindings"))if(b.path("destination").path("occurrenceId").asText().equals(occurrence)){
+                    String port=b.path("destination").path("inputPortId").asText();JsonNode source=b.path("source");ObjectNode origin=provenance.addObject().put("inputPortId",port).put("bindingId",b.path("id").asText());origin.set("source",source);switch(source.path("kind").asText()){
+                        case "input"->{String key=null;for(JsonNode p:doc.path("composition").path("inputs"))if(p.path("instructionInputId").equals(source.path("inputId")))key=p.path("id").asText();if(key==null)throw failure("REF-001","Composition input is unavailable.");if(ticket.path("inputs").has(key))inputs.set(port,ticket.path("inputs").path(key).deepCopy());origin.put("compositionInputId",key);}
+                        case "output"->{ObjectNode upstream=outcomes.get(source.path("occurrenceId").asText());origin.put("compositionRunId",runId);if(upstream==null||!upstream.path("outcome").path("status").asText().equals("COMPLETED")){blocked=true;origin.put("blocked",true);}else{origin.put("componentRunId",upstream.path("componentRunId").asText());origin.put("upstreamOutcomeHash",hash(upstream.path("outcome")));var value=NativeConnectionValues.project(upstream.path("outcome"),source.path("fieldPath"));if(value.present())inputs.set(port,value.value());}}
+                        case "absent"->{}default->throw failure("REF-001","Unsupported input source.");
+                    }
+                }
+                row.set("inputs",inputs);row.put("inputHash",hash(inputs));ObjectNode outcome;
+                if(blocked)outcome=object().put("status","BLOCKED").put("code","UPSTREAM-001").put("message","An upstream component did not complete. Its failure is not an absent value.");
+                else if(Thread.currentThread().isInterrupted()||deadline-System.nanoTime()<TimeUnit.SECONDS.toNanos(210)){interrupted=true;outcome=object().put("status","INTERRUPTED").put("code","DEADLINE-001").put("message","Insufficient remaining workflow time for another bounded native invocation.");}
+                else {row.put("status","RUNNING");ArrayNode visible=components.deepCopy();visible.add(row.deepCopy());ObjectNode current=run.deepCopy();current.set("components",visible);progress.put(id+"/"+runId,current);try{write(artifacts.resolve(occurrence+"/definition.json"),analysis.definitions().get(occurrence),true);outcome=invoker.execute(selected.get(occurrence),inputs,artifacts.resolve(occurrence));if(!Set.of("COMPLETED","FAILED").contains(outcome.path("status").asText()))throw failure("EXECUTION-001","The native runner returned an unsupported status.");if(outcome.path("status").asText().equals("COMPLETED")){JsonNode port=analysis.definitions().get(occurrence).path("step").path("rune").path("output");if(!outcome.path("present").isBoolean()||!outcome.path("outputType").asText().equals(port.path("type").asText()))throw failure("PIN-001","Native output contract differs from the exact declaration.");if(outcome.path("present").asBoolean())LocalDefinitions.portValue(outcome.path("actual"),port,analysis.definitions().get(occurrence).path("step").path("rune").path("localTypes"),0);else if(port.path("min").asInt()>0)throw failure("NATIVE-VALIDATION-001","A required native result is absent.");}}catch(Exception e){outcome=object().put("status","FAILED").put("code",e instanceof RuneFunctions.Failure f?f.code:"EXECUTION-001").put("message",Objects.toString(e.getMessage(),"Native execution did not complete."));}}
+                row.put("status",outcome.path("status").asText());row.set("outcome",outcome);outcomes.put(occurrence,row);components.add(row);write(artifacts.resolve(occurrence+"/component-run.json"),row,true);if(!outcome.path("status").asText().equals("COMPLETED"))failed=true;progress.put(id+"/"+runId,run.deepCopy());
+            }
+            JsonNode source=doc.path("instruction").path("exports").get(0).path("source");ObjectNode producer=outcomes.get(source.path("occurrenceId").asText());if(producer!=null&&producer.path("outcome").path("status").asText().equals("COMPLETED")){var value=NativeConnectionValues.project(producer.path("outcome"),source.path("fieldPath"));ObjectNode finalOutput=run.putObject("finalOutput").put("present",value.present()).put("componentRunId",producer.path("componentRunId").asText());finalOutput.set("source",source);if(value.present())finalOutput.set("actual",value.value());}
+            run.put("status",interrupted?"INTERRUPTED":failed?"FAILED":"COMPLETED");
+        }catch(Exception e){run.put("status","FAILED").put("message",Objects.toString(e.getMessage(),"The workflow could not complete."));}
+        try{run.put("completedAt",Instant.now().toString());compact(run,true);write(result(id,runId),run,true);}catch(Exception e){progress.put(id+"/"+runId,object().put("status","EVIDENCE_FAILURE").put("message",Objects.toString(e.getMessage(),"Evidence could not be saved.")));return;}progress.remove(id+"/"+runId);
+    }
+    private void compact(ObjectNode run,boolean completed)throws Exception {
+        if(JSON.writeValueAsBytes(run).length<=MAX_BYTES-1024)return;
+        String runId=uuid(run.path("runId").asText());for(JsonNode value:run.path("components")){ObjectNode row=(ObjectNode)value;if(!row.has("componentRunId"))continue;ObjectNode summary=object();for(String key:List.of("occurrenceId","componentRunId","status"))summary.set(key,row.path(key));summary.put("details","run-artifacts/"+runId+"/"+row.path("occurrenceId").asText()+"/component-run.json");row.removeAll();row.setAll(summary);}
+        if(completed)run.put("status","FAILED");run.put("message",completed?"The aggregate evidence exceeded 4 MiB. Exact per-component evidence is retained; inspect component details.":"The application stopped. Exact completed component evidence is retained; inspect component details.");
+    }
+    public ObjectNode component(String id,String runId,String occurrence)throws Exception {ObjectNode ticket=read(records.area(id).resolve("run-requests/"+uuid(runId)+".json"));boolean found=false;for(JsonNode c:ticket.path("topologicalOrder"))if(c.asText().equals(uuid(occurrence)))found=true;if(!found)throw failure("REF-001","This component is outside the captured run.");return read(records.area(id).resolve("run-artifacts/"+runId+"/"+occurrence+"/component-run.json"));}
+    public ObjectNode status(String id,String runId)throws Exception {Path result=result(id,runId);if(Files.exists(result))return read(result);ObjectNode ticket=read(records.area(id).resolve("run-requests/"+uuid(runId)+".json"));ObjectNode p=progress.get(id+"/"+runId);return p==null?ticket:p.deepCopy();}
+    public ArrayNode history(String id)throws Exception {records.load(id);ArrayNode out=JSON.createArrayNode();Path dir=records.area(id).resolve("run-requests");if(Files.isDirectory(dir))try(var files=Files.list(dir)){for(Path f:files.filter(p->p.getFileName().toString().endsWith(".json")).sorted().toList())out.add(status(id,f.getFileName().toString().replace(".json","")));}List<JsonNode> sorted=new ArrayList<>();out.forEach(sorted::add);sorted.sort(Comparator.comparing((JsonNode row)->Instant.parse(row.path("createdAt").asText())).thenComparing(row->row.path("runId").asText()));out.removeAll();out.addAll(sorted);return out;}
+    @Override public void close(){queue.shutdownNow();}
+}

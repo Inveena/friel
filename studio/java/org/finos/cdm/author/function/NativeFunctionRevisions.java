@@ -1,0 +1,58 @@
+package org.finos.cdm.author.function;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.*;
+import org.finos.cdm.author.persistence.NativeCompositionRecords;
+import org.finos.cdm.author.function.RuneFunctions.Failure;
+import java.nio.channels.FileChannel;
+import java.nio.file.*;
+import java.time.Instant;
+import java.util.*;
+import static org.finos.cdm.author.persistence.NativeCompositionRecords.*;
+
+/** Exact native snapshots and invocation; certified function implementations stay unchanged. */
+public final class NativeFunctionRevisions {
+    private static final List<String> STORES=List.of("native-functions","native-scalar-functions","native-structured-functions","native-collection-functions","native-local-functions","native-general-functions","native-connected-functions","native-value-functions");
+    private static final List<String> PROFILES=List.of("native-number-addition/1","native-scalars/2","native-structures/3","native-collections/4","native-local/5","native-general/6","native-connected/7","native-connected/9");
+    private final Path storage,repository;
+    private final RuneFunctionWorkspace functions;
+    public NativeFunctionRevisions(Path storage,Path repository,RuneFunctionWorkspace functions)throws Exception{this.storage=storage.toRealPath();this.repository=repository;this.functions=functions;}
+    private int profile(String id) throws Exception {uuid(id);int found=-1;for(int i=0;i<STORES.size();i++){Path p=storage.resolve(STORES.get(i)).resolve(id);safe(p);if(Files.isDirectory(p)){if(found>=0)throw failure("IDENTITY-001","Duplicate function identity across profiles.");found=i;}}if(found<0)throw new Failure(404,"REF-001","The referenced function is unavailable.");return found;}
+    private Path area(String id,int profile){return storage.resolve(STORES.get(profile)).resolve(id);}
+    public ArrayNode findings(JsonNode step,int p){return switch(p){case 0->RuneFunctions.findings(step);case 1->ScalarFunctions.findings(step);case 2->StructuredFunctions.findings(step);case 3->CollectionFunctions.findings(step);case 4->LocalFunctions.findings(step);case 5->GeneralFunctions.findings(step);case 6->ConnectedFunctions.findings(step);case 7->ValueFunctions.findings(step);default->throw failure("PROFILE-001","Unsupported native function profile.");};}
+    public ObjectNode lock(int p)throws Exception{return switch(p){case 0->new NativeRuneExecution(repository).lock();case 1->new ScalarRuneExecution(repository).lock();case 2->new StructuredRuneExecution(repository).lock();case 3->new CollectionRuneExecution(repository).lock();case 4->new LocalRuneExecution(repository).lock();case 5->new GeneralRuneExecution(repository).lock();case 6->new ConnectedRuneExecution(repository).lock();case 7->new ValueRuneExecution(repository).lock();default->throw failure("PROFILE-001","Unsupported native function profile.");};}
+    private ObjectNode draft(String id,int p,int revision)throws Exception {ObjectNode current=read(area(id,p).resolve("draft.json"));ObjectNode d=current.path("editRevision").asInt()==revision?current:read(area(id,p).resolve("draft-history/"+revision+".json"));if(!d.path("id").asText().equals(id)||!d.path("step").path("id").asText().equals(id)||d.path("editRevision").asInt()!=revision)throw failure("PIN-001","The exact function draft differs.");findings(d.path("step"),p);return d;}
+    public ObjectNode select(String id,int editRevision,String definitionHash)throws Exception {
+        synchronized(functions){int p=profile(id);Path root=storage.resolve(STORES.get(p));try(var c=FileChannel.open(root.resolve(".lock"),StandardOpenOption.CREATE,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS);var ignored=c.lock()){
+            ObjectNode d=draft(id,p,editRevision);if(!hash(d.path("step")).equals(definitionHash))throw new Failure(409,"CONFLICT-001","The selected function draft changed.");
+            if(!findings(d.path("step"),p).isEmpty())return object().put("kind","draft").put("functionId",id).put("featureProfile",PROFILES.get(p)).put("editRevision",editRevision).put("definitionHash",definitionHash);
+            ObjectNode dependency=lock(p);Path definitions=area(id,p).resolve("definitions");int latest=0;ObjectNode prior=null;
+            if(Files.isDirectory(definitions))try(var files=Files.list(definitions)){for(Path file:files.filter(f->f.getFileName().toString().matches("[1-9][0-9]*\\.json")).toList()){ObjectNode candidate=read(file);int n=candidate.path("revision").asInt();if(n>latest){latest=n;prior=candidate;}}}
+            if(prior==null||!prior.path("step").equals(d.path("step"))||!prior.path("dependencyLock").equals(dependency)){
+                ObjectNode next=object().put("schemaVersion",p>=4?"author-definition/0.4":"author-definition/0.3").put("language","Rune").put("packageId",id).put("revision",latest+1).put("createdAt",Instant.now().toString());
+                next.putObject("rootDefinition").put("kind","StepDefinition").put("id",id);next.set("step",d.path("step").deepCopy());next.set("dependencyLock",dependency);write(definitions.resolve((latest+1)+".json"),next,true);prior=read(definitions.resolve((latest+1)+".json"));
+            }
+            return reference(id,p,prior);
+        }}
+    }
+    private ObjectNode reference(String id,int p,JsonNode definition){ObjectNode ref=object().put("kind","definition").put("functionId",id).put("featureProfile",PROFILES.get(p)).put("revision",definition.path("revision").asInt()).put("contentHash",definition.path("contentHash").asText());ref.set("dependencyLock",definition.path("dependencyLock"));return ref;}
+    public ObjectNode resolve(JsonNode ref)throws Exception {
+        synchronized(functions){String id=ref.path("functionId").asText();int p=profile(id);if(!ref.path("featureProfile").asText().equals(PROFILES.get(p)))throw failure("PROFILE-001","The function profile differs from its selected reference.");
+            if(ref.path("kind").asText().equals("draft")){closed(ref,"kind","functionId","featureProfile","editRevision","definitionHash");ObjectNode d=draft(id,p,ref.path("editRevision").asInt());if(!hash(d.path("step")).equals(ref.path("definitionHash").asText()))throw failure("PIN-001","The selected draft hash differs.");return d;}
+            closed(ref,"kind","functionId","featureProfile","revision","contentHash","dependencyLock");if(!ref.path("kind").asText().equals("definition")||!ref.path("revision").isInt()||ref.path("revision").asInt()<1)throw failure("REF-001","Select an exact function revision.");
+            ObjectNode d=read(area(id,p).resolve("definitions/"+ref.path("revision").asInt()+".json"));if(!d.path("packageId").asText().equals(id)||!d.path("rootDefinition").path("id").asText().equals(id)||!d.path("step").path("id").asText().equals(id)||!reference(id,p,d).equals(ref))throw failure("PIN-001","The immutable function reference differs.");findings(d.path("step"),p);return d;
+        }
+    }
+    public ArrayNode list(String id)throws Exception {synchronized(functions){int p=profile(id);ArrayNode rows=JSON.createArrayNode();Path dir=area(id,p).resolve("definitions");if(Files.isDirectory(dir))try(var files=Files.list(dir)){for(Path file:files.filter(f->f.getFileName().toString().matches("[1-9][0-9]*\\.json")).sorted(Comparator.comparingInt(f->Integer.parseInt(f.getFileName().toString().replace(".json","")))).toList()){ObjectNode d=read(file);ObjectNode row=reference(id,p,d);row.put("name",d.path("step").path("name").asText());row.put("approved",approved(reference(id,p,d)));rows.add(row);}}return rows;}}
+    public boolean approved(JsonNode ref)throws Exception {if(!ref.path("kind").asText().equals("definition"))return false;int p=profile(ref.path("functionId").asText());Path dir=area(ref.path("functionId").asText(),p).resolve("approvals");if(!Files.isDirectory(dir))return false;try(var files=Files.list(dir)){for(Path file:files.filter(f->f.getFileName().toString().endsWith(".json")).toList()){ObjectNode a=read(file);if(a.path("definition").path("contentHash").equals(ref.path("contentHash"))&&a.path("definition").path("revision").equals(ref.path("revision"))&&a.path("dependencyLock").equals(ref.path("dependencyLock"))){ObjectNode run=read(area(ref.path("functionId").asText(),p).resolve("runs/"+uuid(a.path("runId").asText())+".json"));if(run.path("contentHash").equals(a.path("runHash"))&&run.path("outcome").path("status").asText().equals("COMPLETED"))return true;}}}return false;}
+    public ObjectNode head(String id)throws Exception {return functions.state(id);}
+    public ObjectNode inspect(JsonNode ref)throws Exception {ObjectNode d=resolve(ref);int p=profile(ref.path("functionId").asText());d.put("definitionHash",hash(d.path("step")));d.set("findings",findings(d.path("step"),p));JsonNode types=switch(p){case 1->ScalarDefinitions.analyse(d.path("step")).types();case 2->StructuredDefinitions.analyse(d.path("step")).types();case 3->CollectionDefinitions.analyse(d.path("step")).types();case 4->LocalDefinitions.analyse(d.path("step")).types();case 5->GeneralDefinitions.analyse(d.path("step")).types();case 6->ConnectedDefinitions.analyse(d.path("step")).types();case 7->ValueDefinitions.analyse(d.path("step")).types();default->object();};d.set("expressionTypes",types);return d;}
+    static ObjectNode originalOutcome(ObjectNode outcome){if(outcome.path("status").asText().equals("COMPLETED"))outcome.put("present",true).put("outputType","number");return outcome;}
+    public ObjectNode execute(JsonNode ref,ObjectNode inputs,Path artifacts)throws Exception {
+        ObjectNode d=resolve(ref);int p=profile(ref.path("functionId").asText());if(!ref.path("kind").asText().equals("definition")||!findings(d.path("step"),p).isEmpty())throw failure("INCOMPLETE-001","A complete immutable function revision is required.");
+        if(!d.path("dependencyLock").equals(lock(p)))throw failure("PIN-001","The exact selected native implementation is unavailable.");
+        switch(p){case 0->{Set<String> ids=new HashSet<>();for(JsonNode port:d.path("step").path("rune").path("inputs")){String id=port.path("id").asText();ids.add(id);if(!inputs.has(id))throw failure("REQUIRED-001","A required Number is unavailable.");LocalFunctions.decimal(inputs.path(id),id);}inputs.fieldNames().forEachRemaining(id->{if(!ids.contains(id))throw failure("INPUT-001","Undeclared function input.");});}case 1->ScalarDefinitions.validateInputs(d.path("step"),inputs);case 2->StructuredDefinitions.validateInputs(d.path("step"),inputs);case 3->CollectionDefinitions.validateInputs(d.path("step"),inputs);case 4->LocalDefinitions.validateInputs(d.path("step"),inputs);case 5->GeneralDefinitions.validateInputs(d.path("step"),inputs);case 6->ConnectedDefinitions.validateInputs(d.path("step"),inputs);case 7->ValueDefinitions.validateInputs(d.path("step"),inputs);default->throw failure("PROFILE-001","Unsupported native function profile.");}
+        ObjectNode outcome=switch(p){case 0->new NativeRuneExecution(repository).execute(d,inputs,artifacts);case 1->new ScalarRuneExecution(repository).execute(d,inputs,artifacts);case 2->new StructuredRuneExecution(repository).execute(d,inputs,artifacts);case 3->new CollectionRuneExecution(repository).execute(d,inputs,artifacts);case 4->new LocalRuneExecution(repository).execute(d,inputs,artifacts);case 5->new GeneralRuneExecution(repository).execute(d,inputs,artifacts);case 6->new ConnectedRuneExecution(repository).execute(d,inputs,artifacts);case 7->new ValueRuneExecution(repository).execute(d,inputs,artifacts);default->throw failure("PROFILE-001","Unsupported native function profile.");};
+        return p==0?originalOutcome(outcome):outcome;
+    }
+}

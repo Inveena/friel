@@ -1,0 +1,143 @@
+/* Compact export journey; existing shared navigation remains authoritative. */
+body.rune-workspace-page{background:#f0f6f2;color:#233d30}
+.rune-workspace-page #main-content{font:15px/1.5 system-ui,sans-serif}
+.rune-workspace-page h1{font-size:30px;letter-spacing:-.6px;margin:8px 0 0}
+.rune-workspace-page h2{font-size:22px;line-height:1.3;margin:0 0 8px;letter-spacing:-.35px}
+.rune-workspace-page h3{font-size:16px;margin:0 0 10px}
+.rune-workspace-page .identity{color:#50655a;margin:4px 0 20px;font-size:16px}
+.rune-workspace-page section{background:white;border:1px solid #cbded1;border-radius:10px;padding:18px 20px;margin:14px 0;min-width:0}
+.rune-workspace-page p{margin:6px 0 10px}
+.rune-workspace-page .rw-muted{color:#52675c;font-size:14px}
+.rune-workspace-page button,.rune-workspace-page select{font:inherit}
+.rune-workspace-page #main-content button{cursor:pointer;background:white;color:#1b513c;border:1px solid #b4cdbc;border-radius:6px;padding:9px 16px;margin:0}
+.rune-workspace-page #main-content button:hover{background:#edf5ef}
+.rune-workspace-page #main-content button:disabled{opacity:.55;cursor:default}
+.rune-workspace-page #main-content button.rw-primary{background:#195740;color:white;border-color:#195740;font-weight:600}
+.rune-workspace-page #main-content button.rw-primary:hover{background:#124633}
+.rune-workspace-page .rw-overview-top{display:flex;align-items:start;justify-content:space-between;gap:20px;align-items:center}
+.rune-workspace-page .rw-overview-top>div:first-child{min-width:0}
+.rune-workspace-page .rw-actions{flex-shrink:0}
+.rune-workspace-page .rw-chip{background:#eef2ef;color:#4f6357;border:1px solid #d6e1d9;border-radius:6px;padding:3px 10px;font-size:13px}
+.rune-workspace-page .rw-chip.is-good{color:#245333;background:#e3f2df;border-color:#cfe6cb}
+.rune-workspace-page .rw-check{display:flex;align-items:center;gap:8px;margin:14px 0;color:#405c4b;font-size:14px}
+.rune-workspace-page .rw-check input{width:16px;height:16px;accent-color:#195740}
+.rune-workspace-page details{margin:10px 0}
+.rune-workspace-page summary{cursor:pointer;color:#28513e}
+.rune-workspace-page details p,.rune-workspace-page details>a{margin-left:18px}
+.rune-workspace-page .rw-blocker{padding:14px 16px;background:#fff6e5;border:1px solid #efd49e;border-radius:7px;color:#654713}
+.rune-workspace-page .rw-error{color:#9a3328}
+.rune-workspace-page .rw-input-table{width:100%;border-collapse:collapse;margin-top:14px;table-layout:fixed}
+.rune-workspace-page .rw-input-table th{background:#e9f2ed;font-weight:600;text-align:left}
+.rune-workspace-page .rw-input-table th,.rune-workspace-page .rw-input-table td{padding:9px 12px;border-bottom:1px solid #d7e4da;vertical-align:top;overflow-wrap:anywhere}
+.rune-workspace-page .rw-input-table th:first-child{width:56%}
+.rune-workspace-page .rw-input-table small{display:block}
+.rune-workspace-page .rw-input-table details{margin:0}
+.rune-workspace-page .rw-schema{border-left:2px solid #dce9e0;padding-left:10px}
+.rune-workspace-page .rw-schema-line{display:flex;justify-content:space-between;gap:16px;padding:5px 0;overflow-wrap:anywhere}
+.rune-workspace-page .rw-schema-line>span{min-width:0}
+.rune-workspace-page .rw-output{background:#edf5ef;padding:7px 14px;border-radius:6px;margin-top:12px}
+.rune-workspace-page section.rw-viewer{padding:0;overflow:hidden}
+.rune-workspace-page .rw-tabs{display:flex;border-bottom:1px solid #cddfd2;overflow:auto}
+.rune-workspace-page #main-content .rw-tabs button{border:0;border-radius:0;padding:13px 20px;white-space:nowrap;border-bottom:3px solid transparent}
+.rune-workspace-page #main-content .rw-tabs button[aria-selected=true]{border-bottom-color:#286c46;font-weight:600}
+.rune-workspace-page .rw-panel{padding:22px}
+.rune-workspace-page .rw-panel.has-source{display:grid;grid-template-columns:205px minmax(0,1fr);padding:0}
+.rune-workspace-page .rw-panel>select{display:none}
+.rune-workspace-page .rw-files{padding:18px 12px;border-right:1px solid #d1e0d5;min-width:0}
+.rune-workspace-page .rw-files h3{padding-left:8px}
+.rune-workspace-page #main-content .rw-files button{display:block;width:100%;text-align:left;border:0;padding:8px;margin:3px 0;overflow-wrap:anywhere;font-size:14px}
+.rune-workspace-page #main-content .rw-files button[aria-pressed=true]{background:#e2f1df}
+.rune-workspace-page .rw-source{min-width:0}
+.rune-workspace-page .rw-source-heading{padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #d7e3da;overflow-wrap:anywhere}
+.rune-workspace-page #main-content .rw-source-heading button{font-size:13px;padding:6px 10px;flex-shrink:0}
+.rune-workspace-page .rw-code{display:flex;max-height:560px;overflow:auto;min-width:0;background:#fcfdfb}
+.rune-workspace-page pre{font:13px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;tab-size:4;padding:16px;margin:0;white-space:pre;max-width:100%;overflow:auto;border:0;background:transparent;color:#1f3529}
+.rune-workspace-page .rw-code pre{max-width:none;overflow:visible}
+.rune-workspace-page .rw-line-numbers{color:#7b8b81;background:#f4f7f3;text-align:right;user-select:none}
+.rune-workspace-page .rw-source-text{flex:1}
+.rune-workspace-page #notice:not(.is-visible){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.rune-workspace-page #notice.is-visible{color:#9a3328;font-size:14px;margin:10px 0}
+.rune-workspace-page button:focus-visible,.rune-workspace-page summary:focus-visible,.rune-workspace-page a:focus-visible,.rune-workspace-page pre:focus-visible,.rune-workspace-page select:focus-visible{outline:2px solid #27664d;outline-offset:3px}
+[hidden]{display:none!important}
+@media(max-width:1000px){.rune-workspace-page .rw-overview-top{flex-direction:column;gap:8px}.rune-workspace-page .rw-panel.has-source{grid-template-columns:170px minmax(0,1fr)}}
+@media(max-width:600px){
+ .rune-workspace-page h1{font-size:26px}.rune-workspace-page h2{font-size:20px}
+ .rune-workspace-page section{padding:18px 16px}.rune-workspace-page .rw-actions{width:100%}.rune-workspace-page .rw-actions>button{width:100%}
+ .rune-workspace-page .rw-schema-line{flex-direction:column;gap:0}.rune-workspace-page .rw-panel.has-source{display:block}
+ .rune-workspace-page .rw-files{display:none}.rune-workspace-page .rw-panel>select{display:block;max-width:calc(100% - 24px);width:calc(100% - 24px);margin:12px;border:1px solid #b4cdbc;border-radius:5px;padding:7px;background:white}
+ .rune-workspace-page .rw-tabs{overflow:visible}
+ .rune-workspace-page #main-content .rw-tabs button{flex:1 1 0;min-width:0;white-space:normal;font-size:13px;padding:12px 8px}.rune-workspace-page .rw-panel{padding:16px}.rune-workspace-page pre{font-size:12px;padding:12px}
+}
+/* Use the existing authoring sidebar styles; isolate layout changes to this surface. */
+body.rune-workspace-page{--composer-header-height:56px;}
+body.rune-workspace-page>.bar{position:sticky;top:0;z-index:50;height:56px;min-height:56px;padding:8px 24px;flex-wrap:nowrap;}
+body.rune-workspace-page .app-shell{display:grid;grid-template-columns:256px minmax(0,1fr);height:auto;min-height:calc(100dvh - var(--composer-header-height,56px));overflow:visible;}
+body.rune-workspace-page #main-content{display:block;height:auto;min-height:0;width:min(72rem,100%);margin:2.1rem auto;padding:0 1.6rem 3rem;overflow:visible;}
+body.rune-workspace-page #contract-nav{display:flex;position:sticky;top:var(--composer-header-height,56px);align-self:start;flex-direction:column;height:calc(100dvh - var(--composer-header-height,56px));min-height:0;overflow:auto;border-right:1px solid #dce5de;}
+body.rune-workspace-page #contract-nav button{margin:0;white-space:normal;}
+body.rune-workspace-page #contract-nav h2{font-size:13px;}
+body.rune-workspace-page #contract-nav .composer-workflow{border-radius:0;}
+body.rune-workspace-page #select-contract{font:500 15px/1.5 system-ui;color:#203f31;background:transparent;text-align:left;opacity:1;border:0;cursor:pointer;}
+body.rune-workspace-page #step-list{display:flex;flex-direction:column;}
+body.rune-workspace-page #contract-nav .nav-step{display:flex;width:100%;text-align:left;border:0;background:transparent;}
+body.rune-workspace-page #contract-nav .nav-step .composer-nav-name{min-width:0;overflow-wrap:anywhere;}
+body.rune-workspace-page #contract-nav .composer-mobile-tools{display:none;}
+body.rune-workspace-page #rune-navigation-open{display:none;}
+body.rune-workspace-page #workflow-rune[aria-current=page]{border:0;}
+@media(max-width:768px){
+ body.rune-workspace-page .app-shell{display:block;}
+ body.rune-workspace-page #main-content{padding:0 1rem 2rem;margin-top:1.5rem;}
+ body.rune-workspace-page>.bar{padding-inline:16px;gap:12px;}
+ body.rune-workspace-page #contract-nav{position:fixed;inset:var(--composer-header-height,56px) auto 0 0;height:calc(100dvh - var(--composer-header-height,56px));width:256px;max-width:85vw;z-index:60;box-shadow:8px 0 25px #173c2b20;}
+ body.rune-workspace-page #contract-nav .composer-mobile-tools{display:flex;align-items:center;justify-content:space-between;}
+ body.rune-workspace-page #rune-navigation-open{display:inline-flex;font-size:12px;min-height:34px;padding:6px 8px;}
+ body.rune-workspace-page #rune-navigation-close{width:auto;min-height:34px;padding:6px 8px;font-size:12px;}
+}
+@layer legacy{@media(max-width:768px){body.rune-workspace-page[data-navigation=closed] .app-shell>#contract-nav{display:none!important}body.rune-workspace-page[data-navigation=open] .app-shell>#contract-nav{display:flex!important}}}
+
+@media(max-width:768px){body.rune-workspace-page #contract-nav>.composer-mobile-tools{display:flex!important;}}
+
+.rune-workspace-page .identity,.rune-workspace-page .rw-muted,.rune-workspace-page .rw-error,.rune-workspace-page .rw-blocker,.rune-workspace-page #notice,.rune-workspace-page h1,.rune-workspace-page h2{overflow-wrap:anywhere}
+
+/* Task-first export: one action/progress row; supporting information is opt-in. */
+.rune-workspace-page .rw-status-title{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+.rune-workspace-page .rw-status-title h2{margin:0;font-size:20px}
+.rune-workspace-page .rw-status-title .rw-chip{font-size:12px;padding:2px 8px}
+.rune-workspace-page .rw-overview p{margin:7px 0 0}
+.rune-workspace-page .rw-actions:empty{display:none}
+.rune-workspace-page .rw-check-summary{font-size:14px;color:#355f43}
+.rune-workspace-page .rw-export-details{margin:16px 0 0}
+.rune-workspace-page .rw-export-details>summary{font-size:14px;color:#52675c;width:fit-content}
+.rune-workspace-page .rw-export-details[open]{padding:16px 20px;border:1px solid #cbded1;border-radius:8px;background:white}
+.rune-workspace-page .rw-export-details[open]>summary{margin-bottom:14px}
+.rune-workspace-page .rw-language{display:inline-block;margin-left:12px;font-size:13px;color:#50655a}
+.rune-workspace-page .rw-files>details{font-size:13px;margin:14px 8px 0}
+.rune-workspace-page .rw-files>details>summary{margin-bottom:7px}
+.rune-workspace-page .rw-spinner{display:inline-block;width:16px;height:16px;flex:none;border:2px solid #cbded1;border-top-color:#195740;border-radius:50%;animation:rw-spin 1s linear infinite}
+@keyframes rw-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.rune-workspace-page .rw-spinner{animation:none}}
+@media(max-width:600px){.rune-workspace-page .rw-overview-top{align-items:stretch}.rune-workspace-page .rw-status-title h2{font-size:19px}.rune-workspace-page .rw-language{display:block;margin:4px 0 0}}
+
+@media(max-width:600px){.rune-workspace-page .rw-input-table th,.rune-workspace-page .rw-input-table td{padding:8px 6px;font-size:13px}}
+
+/* Source-first export: no tabs, audit drawer or supporting-file navigation. */
+.rune-workspace-page .rw-toolbar{display:flex;flex-direction:column;gap:14px;margin:20px 0 14px}.rune-workspace-page .rw-ready{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.rune-workspace-page .rw-ready>a{text-decoration:none}.rune-workspace-page .rw-actions{display:flex;flex-wrap:wrap;gap:8px}.rune-workspace-page .rw-source-heading{min-height:50px}.rune-workspace-page .rw-source-label{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:13px;color:#50655a;max-width:100%}.rune-workspace-page .rw-source-label select{max-width:100%;border:1px solid #b4cdbc;border-radius:5px;padding:7px;background:white;color:#233d30}.rune-workspace-page section>a{display:inline-block;margin:12px 0 0 12px}.rune-workspace-page .rw-code{max-height:calc(100dvh - 340px);min-height:260px}.rune-workspace-page .rw-progress{max-width:46rem}.rune-workspace-page .rw-progress p{margin:8px 0 0}
+@media(max-width:600px){.rune-workspace-page .rw-actions>button{width:auto;flex:1 1 100%}.rune-workspace-page .rw-code{max-height:60dvh}.rune-workspace-page .rw-source-heading{padding:10px 12px}.rune-workspace-page .rw-source-label{width:100%}.rune-workspace-page .rw-source-label select{width:100%;min-width:0}}
+
+/* Inspect all checked text members, with source selected first. */
+.rune-workspace-page .rw-files>details{margin:14px 0 0}.rune-workspace-page .rw-files>details>summary{padding:4px 8px}.rune-workspace-page .rw-files>details>button{font-size:13px}.rune-workspace-page .rw-files{max-height:calc(100dvh - 340px);overflow:auto}.rune-workspace-page .rw-panel.has-source .rw-source-heading{min-height:50px}
+@media(max-width:600px){.rune-workspace-page .rw-panel.has-source>select{min-width:0;width:calc(100% - 24px);max-width:calc(100% - 24px)}}
+
+/* Keep the per-file action with the selected source. */
+.rw-source-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.rw-source-heading strong{min-width:0;overflow-wrap:anywhere}
+.rw-source-heading .rw-copy-file{flex-shrink:0;margin:0}
+
+/* Syntax colours are visual only; source text and clipboard payloads stay exact. */
+.rw-source-text .rw-token-keyword{color:#6f42a5;font-weight:600}
+.rw-source-text .rw-token-type{color:#005a8d}
+.rw-source-text .rw-token-string{color:#23653c}
+.rw-source-text .rw-token-number{color:#955000}
+.rw-source-text .rw-token-property{color:#8a3652}
+.rw-source-text .rw-token-comment{color:#59675e;font-style:italic}
+@media(forced-colors:active){.rw-source-text [class^="rw-token-"]{color:CanvasText}}

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="editor-session" content="SESSION_TOKEN">
+  <title>Design Studio · Function editor</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="editor.css">
+  <script src="editor.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg aria-hidden="true" width="34" height="34" viewBox="0 0 36 36">
+      <rect width="36" height="36" rx="9" fill="currentColor"/>
+      <path d="M8 26V10h8m12 0H17v8h8M14 26h7v-5" stroke="#dbf7e5" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+      <circle cx="17" cy="10" r="2.6" fill="white"/><circle cx="26" cy="18" r="2.6" fill="white"/>
+    </svg>
+    Design Studio <span>Function editor</span>
+  </div>
+  <nav aria-label="Files">
+    <button id="new">New</button><button id="open">Open file</button>
+    <input id="file" type="file" accept=".json,application/json" hidden>
+    <button id="example">Load example</button>
+    <button id="rune" class="outline"><span class="codeMark" aria-hidden="true">&lt;/&gt;</span>View Rune</button>
+    <button id="save" class="primary">Save file</button>
+  </nav>
+</header>
+<main>
+  <div id="notice" role="status" aria-live="polite">Opening the local editor…</div>
+  <div id="work" hidden>
+    <section class="identity" aria-label="Function details">
+      <div class="head">
+        <div><span id="origin"></span> <span id="state"></span></div>
+        <div class="row"><button id="undo" disabled>Undo</button><button id="check" class="outline">Check function</button></div>
+      </div>
+      <input id="name" maxlength="120" aria-label="Function name" placeholder="Name your function" spellcheck="false">
+      <textarea id="purpose" maxlength="2000" aria-label="Purpose" placeholder="Describe what this function returns." rows="1"></textarea>
+    </section>
+    <div class="layout">
+      <section class="panel inputs" aria-labelledby="inputs-label">
+        <div class="head"><h2 id="inputs-label">Inputs</h2><button id="add-input" class="add">+ Input</button></div>
+        <div id="input-list"></div>
+      </section>
+      <section class="panel logic" aria-label="Function logic">
+        <div class="head"><h2>Logic</h2></div>
+        <div id="rules"></div>
+      </section>
+      <aside class="panel trial" aria-label="Run a sample">
+        <h2>Try it</h2>
+        <form id="sample">
+          <div id="values"></div>
+          <button type="submit" class="primary" id="run">
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16"><path d="M3 1 15 8 3 15Z" fill="currentColor"/></svg>
+            Run function
+          </button>
+        </form>
+        <section id="result" role="status" aria-live="polite"></section>
+        <p class="hint">Sample values stay in this window. Saved files contain only the function.</p>
+      </aside>
+    </div>
+    <footer><span>Local editor</span><span id="version"></span></footer>
+  </div>
+</main>
+<dialog id="edit" aria-labelledby="edit-title">
+  <div class="head"><h2 id="edit-title">Edit expression</h2><button aria-label="Close expression editor" data-close>×</button></div>
+  <div class="scroll"><div id="builder"></div><div role="alert" class="alert" id="edit-error"></div></div>
+  <div class="actions"><button data-close>Cancel</button><button id="apply" class="primary">Apply expression</button></div>
+</dialog>
+<dialog id="preview" aria-labelledby="preview-title">
+  <div class="head"><h2 id="preview-title">File preview</h2><button aria-label="Close preview" data-close>×</button></div>
+  <div class="scroll">
+    <p>Check the names and formulas before sharing. They may contain confidential information.</p>
+    <pre id="source" tabindex="0"></pre>
+    <div role="status" id="verification"></div>
+  </div>
+  <div class="actions">
+    <button data-close>Close</button><button id="verify" class="outline">Verify Rune</button><button id="download" class="primary">Download</button>
+  </div>
+</dialog>
+</body>
+</html>

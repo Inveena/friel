@@ -1,0 +1,151 @@
+{
+  "version": "1.0.0",
+  "publication": "Community source preview only. Binary packages require separate review.",
+  "files": {
+    ".gitignore": {
+      "sha256": "84fc43d5a4c0a60c5752c9719c8049d310699d222749abc31579aabe35d8aa14",
+      "origin": "Local Java build and command interface",
+      "installed": false
+    },
+    "API.md": {
+      "sha256": "226d1f6135a67974508f14addb8f76f0261f5d9ab99b26d83f7ed2e425e9f232",
+      "origin": "Version 1 release and API documentation",
+      "installed": true
+    },
+    "DEPENDENCIES.csv": {
+      "sha256": "d9440d772c467377b0ae33aeea3569b83d8d9c08e1ac35e32f77fe6ee55353ca",
+      "origin": "Dependency metadata from public Maven coordinates",
+      "installed": true
+    },
+    "README.md": {
+      "sha256": "ca0b01ee3a1892b35cc3e837e7c0a04286896fbc5306b5c27f756ac135789d0c",
+      "origin": "Version 1 release and API documentation",
+      "installed": true
+    },
+    "bin/function-kit": {
+      "sha256": "1b73bf6d4ad1f5393c01339570017b9a60097e512a3a602776299e75e5e2ae20",
+      "origin": "Local Java build and command interface",
+      "installed": true
+    },
+    "build.py": {
+      "sha256": "1ec1f0f151c9057e62b8b369cc1c60af859a2308f9d0174f88052ddd1d3d98bb",
+      "origin": "Local Java build and command interface",
+      "installed": false
+    },
+    "dependencies.lock.json": {
+      "sha256": "c8705badc163a4b9f85838958ae9c0a1572943715d70f4df519fddc3a77f3e44",
+      "origin": "Dependency metadata from public Maven coordinates",
+      "installed": true
+    },
+    "editor/README.md": {
+      "sha256": "aadb24ef9dc7aadd3b5eff079ef811086b1c40645728758996f48347ff80b69f",
+      "origin": "Local desktop editor",
+      "installed": true
+    },
+    "editor/browser-test.cjs": {
+      "sha256": "10941566661e00bc05b13ac680f9995b3e42404388f224dfb819e89e8c96a2d7",
+      "origin": "Development checks",
+      "installed": false
+    },
+    "editor/editor.css": {
+      "sha256": "f0649403a095901cc000aa7e0ccb7d56c99588e717d9d4eda49ede17eab71792",
+      "origin": "Local desktop editor",
+      "installed": true
+    },
+    "editor/editor.js": {
+      "sha256": "20fec8724a5262e916c11bfed55422f9bc0d745ce536556498cc287e94f9289f",
+      "origin": "Local desktop editor",
+      "installed": true
+    },
+    "editor/index.html": {
+      "sha256": "9c6b1edda1cf2b739a5c1f006d8277eae64ce78f4ea8e873bba5a9b17b2a15e3",
+      "origin": "Local desktop editor",
+      "installed": true
+    },
+    "editor/launch.py": {
+      "sha256": "3b246158066ac4cf78e1ee8d8218a677d305d4c14f8b3f57f856cc8383d9ecf8",
+      "origin": "Local desktop editor",
+      "installed": true
+    },
+    "editor/smoke.py": {
+      "sha256": "b4ed34616f83bbeaae950c8400dbda003c62ad00c0f538f86076c5dcb26ca554",
+      "origin": "Development checks",
+      "installed": false
+    },
+    "examples/inputs.json": {
+      "sha256": "0283eaddfc0212cd1330bb6c9cdb0b1450f03a9a3f5d3cf24da785876e293dfb",
+      "origin": "Independent synthetic fixtures",
+      "installed": true
+    },
+    "examples/two-fees.json": {
+      "sha256": "b0ca7706ce66fcd7a08ff7a0e23cf1b9f82e93ddb3ed3d8e5d9b51078b2f63c9",
+      "origin": "Independent synthetic fixtures",
+      "installed": true
+    },
+    "integrity.py": {
+      "sha256": "55832bb74d3386d87ec78771ba237f60943faa45deed81227a965d1e3a256895",
+      "origin": "Local Java build and command interface",
+      "installed": true
+    },
+    "package.py": {
+      "sha256": "f0db95318a67f595bd66df826aed13ab997a26c5674866658fd086ac201a596f",
+      "origin": "Local Java build and command interface",
+      "installed": false
+    },
+    "src/org/friel/functions/CompilerWorker.java": {
+      "sha256": "f8806586019aad969517764c3718b6632c2b46b453435dacd675703af93c2c8f",
+      "origin": "Generic function expressions, type checker and Rune adapter, extracted and adapted",
+      "installed": false
+    },
+    "src/org/friel/functions/ConnectedDefinitions.java": {
+      "sha256": "06a061dd694b7692f63d4b14363a24aeffc6b2618d7197bf0b04877e2247bf88",
+      "origin": "Generic function expressions, type checker and Rune adapter, extracted and adapted",
+      "installed": false
+    },
+    "src/org/friel/functions/ConnectedRuneExecution.java": {
+      "sha256": "6f59cf61dafd3581435bb8765309a88bca0821779a6ec8dbf5cf48b619542830",
+      "origin": "Generic function expressions, type checker and Rune adapter, extracted and adapted",
+      "installed": false
+    },
+    "src/org/friel/functions/ConnectedRuneInvocation.java": {
+      "sha256": "0b9b698cadbe1d16ec8f3095174a71fb3be40ac15d5ce94da26b65d5de97156b",
+      "origin": "Generic function expressions, type checker and Rune adapter, extracted and adapted",
+      "installed": false
+    },
+    "src/org/friel/functions/Failure.java": {
+      "sha256": "fc0c17f6363b7640c5e1cf4f65e7cd9b3a0b79687b6ce65c5728c0c0707fbaaa",
+      "origin": "Generic function expressions, type checker and Rune adapter, extracted and adapted",
+      "installed": false
+    },
+    "src/org/friel/functions/FunctionKit.java": {
+      "sha256": "fef38722fb4a0b401ed46d54e6b809e25fd15e1bc808e9b05f89248fd3428314",
+      "origin": "Portable Java API and isolated compiler runner",
+      "installed": false
+    },
+    "src/org/friel/functions/LocalTypes.java": {
+      "sha256": "5049539281033d0542721363314f1d59f22c78ab021b17b8fef87aa2a024a0ed",
+      "origin": "Generic function expressions, type checker and Rune adapter, extracted and adapted",
+      "installed": false
+    },
+    "src/org/friel/functions/RuneRunner.java": {
+      "sha256": "e99fbfcef1635b4430471643b6597f2c2d527610eeb4413f64a28715506d7f35",
+      "origin": "Portable Java API and isolated compiler runner",
+      "installed": false
+    },
+    "tests/Consumer.java": {
+      "sha256": "214c7d62de4ff84005e486f23483b9528bcea62237127d023d4f355f16a6254c",
+      "origin": "API and inclusion tests",
+      "installed": true
+    },
+    "tests/acceptance.py": {
+      "sha256": "2fa4bf3610bdce7cb03ed87f3a74cf66e2c428c93ca92ac14f9a0ed2584c8eb7",
+      "origin": "API and inclusion tests",
+      "installed": false
+    },
+    "tests/boundary.py": {
+      "sha256": "1a10abf81dd82c4dcd1f7cea9dfd396fde6fd89cb2d425fd291da5bd99b8955f",
+      "origin": "API and inclusion tests",
+      "installed": false
+    }
+  }
+}

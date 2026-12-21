@@ -1,0 +1,137 @@
+/* In-place card expansion is presentation only. Existing definition and status colours remain authoritative. */
+body.composer-canvas-layout[data-native-composition=true][data-view=composition] #navigator-board.implicit-flow-board .native-component.shared-component.implicit-function.friel-definition-card.canvas-expandable-tile{
+ width:270px!important;min-width:270px!important;max-width:270px!important;height:116px!important;min-height:116px!important;max-height:116px!important;padding:13px 16px!important;gap:9px!important;overflow:hidden!important;cursor:pointer!important;
+}
+body.composer-canvas-layout[data-native-composition=true][data-view=composition] #navigator-board.implicit-flow-board .native-component.shared-component.implicit-function.friel-definition-card.canvas-expandable-tile.inline-expanded{
+ width:420px!important;min-width:420px!important;max-width:420px!important;height:auto!important;min-height:490px!important;max-height:none!important;overflow:visible!important;cursor:default!important;gap:10px!important;
+}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .shared-component-title{display:block!important;max-height:none!important;min-height:0!important;overflow:visible!important;overflow-wrap:anywhere!important;-webkit-line-clamp:unset!important;width:100%!important;text-align:left!important;cursor:pointer!important;}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile:not(.inline-expanded) .shared-component-title{display:-webkit-box!important;-webkit-line-clamp:3!important;max-height:67px!important;overflow:hidden!important;}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .canvas-inline-details{display:flex;flex-direction:column;gap:13px;min-height:380px;min-width:0;flex:1;}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .canvas-inline-details>section{flex:none!important;}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .canvas-inline-details .step-definition-state{margin-top:auto!important;}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .canvas-status-details{font:500 12px/1.5 system-ui;color:#496555;}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .canvas-status-details summary{font:500 12px/1.5 system-ui;cursor:pointer;}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .canvas-status-details p{font:400 12px/1.5 system-ui;margin:6px 0 0;}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .canvas-rule-details{font:400 12px/1.5 system-ui;color:#355a44;}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .canvas-rule-details summary{font:500 12px/1.5 system-ui;cursor:pointer;}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .canvas-rule-details p{font:400 12px/1.55 system-ui;margin:7px 0 0;overflow-wrap:anywhere;}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .canvas-provided-origin{align-self:flex-start;font:500 11px/1.5 system-ui;color:#385f53;background:#eef4f0;border:1px solid #bacdc2;padding:2px 7px;border-radius:4px;}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .shared-component-inspect{font:500 12px/1.5 system-ui!important;}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .step-definition-state>.step-definition-heading{font-size:13px!important;}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .step-definition-state-rows>dd{max-height:44px;}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .step-definition-state-open{font-size:11px!important;}
+body[data-shared-composer=true] .canvas-expand-all{white-space:nowrap;font:500 13px/1.4 system-ui;}
+@media(max-width:800px){
+ body.composer-canvas-layout[data-native-composition=true][data-view=composition] #navigator-board.implicit-flow-board .native-component.shared-component.implicit-function.friel-definition-card.canvas-expandable-tile.inline-expanded{width:min(420px,calc(100vw - 48px))!important;min-width:min(420px,calc(100vw - 48px))!important;max-width:min(420px,calc(100vw - 48px))!important;}
+}
+@media(pointer:coarse){body[data-shared-composer=true] #navigator-board .canvas-expandable-tile button{min-height:36px!important;}body[data-shared-composer=true] #navigator-board .canvas-expandable-tile summary{min-height:36px;display:flex;align-items:center;}}
+
+/* Direct component editing and ordered dragging, review43. */
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .implicit-card-heading{display:flex!important;align-items:center;gap:8px;min-height:32px}
+body[data-shared-composer=true] #navigator-board .canvas-tile-grip,body[data-shared-composer=true] #navigator-board .canvas-tile-expand,body[data-shared-composer=true] #navigator-board .canvas-tile-delete{display:inline-flex!important;align-items:center;justify-content:center;flex:0 0 32px;width:32px;min-width:32px;min-height:32px;padding:4px!important;border:0!important;background:transparent!important;color:#557062!important;border-radius:5px;box-shadow:none!important;font-size:20px;line-height:1}
+body[data-shared-composer=true] #navigator-board .canvas-tile-grip{cursor:grab;touch-action:none;user-select:none}
+body[data-shared-composer=true] #navigator-board .canvas-tile-expand{margin-left:auto}
+body[data-shared-composer=true] #navigator-board .canvas-tile-delete svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+body[data-shared-composer=true] #navigator-board .canvas-tile-delete:hover{color:#a22e2e!important;background:#fff0ed!important}
+body[data-shared-composer=true] #navigator-board .shared-component-title:hover,body[data-shared-composer=true] #navigator-board .canvas-tile-description:hover{text-decoration:underline;text-decoration-style:dotted;text-underline-offset:4px}
+body[data-shared-composer=true] #navigator-board .canvas-tile-description{display:block!important;width:100%;text-align:left;font:400 13px/1.5 system-ui;color:#526d5e;background:transparent!important;border:0!important;padding:4px 0 8px!important;white-space:normal;overflow-wrap:anywhere;box-shadow:none!important}
+body[data-shared-composer=true] #navigator-board .shared-component-footer{margin-top:14px!important;justify-content:flex-start!important}
+body[data-shared-composer=true] #navigator-board .step-definition-open.primary{display:block;width:100%;min-height:40px;background:#174e3b!important;color:white!important;border:1px solid #174e3b!important;border-radius:7px!important;text-align:center;padding:9px 14px!important;font:600 14px/1.4 system-ui!important}
+body[data-shared-composer=true] #navigator-board .canvas-tile-editor{width:100%;margin:6px 0 10px}
+body[data-shared-composer=true] #navigator-board .canvas-tile-editor input,body[data-shared-composer=true] #navigator-board .canvas-tile-editor textarea{width:100%;box-sizing:border-box;background:white;border:1px solid #7c9b88;border-radius:6px;padding:9px;font:400 14px/1.5 system-ui;color:#173d2f;resize:vertical}
+.canvas-tile-editor-actions{display:flex;gap:8px;margin-top:8px}.canvas-tile-editor-actions button{padding:6px 12px!important;min-height:34px!important;font-size:13px!important}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile.is-dragging{opacity:.55;outline:2px dashed #2e7256!important;cursor:grabbing}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile.drop-before{box-shadow:-12px 0 0 -8px #1d7350!important}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile.drop-after{box-shadow:12px 0 0 -8px #1d7350!important}
+.canvas-component-information{margin-top:14px;padding-top:12px;border-top:1px solid #b9cebc}.canvas-information-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.canvas-information-heading button{font-size:12px!important;padding:4px 8px!important}
+
+body.composer-canvas-layout[data-native-composition=true][data-view=composition] #navigator-board.implicit-flow-board .native-component.shared-component.implicit-function.friel-definition-card.canvas-expandable-tile{height:auto!important;min-height:220px!important;max-height:none!important;overflow:visible!important;cursor:default!important}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .canvas-tile-description{display:-webkit-box!important;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;max-height:72px;min-height:22px}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .implicit-card-heading{min-height:32px!important;gap:6px!important;justify-content:flex-start!important}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .composer-tile-status{position:static!important;flex:0 0 20px;width:20px;height:20px;margin-left:auto}
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .shared-component-footer{flex:none!important;margin-top:auto!important;padding-top:12px!important}
+.canvas-calculation-options{font:500 12px/1.5 system-ui;color:#355a44}.canvas-calculation-options>summary{cursor:pointer}.canvas-calculation-options-body{display:flex;flex-direction:column;gap:8px;padding-top:10px}.canvas-calculation-options-body button{font-size:12px!important;min-height:34px!important;white-space:normal}
+
+body.composer-canvas-layout[data-native-composition=true][data-view=composition] #navigator-board.implicit-flow-board .native-component.shared-component.implicit-function.friel-definition-card.canvas-expandable-tile .shared-component-footer .step-definition-open.primary{background:#174e3b!important;color:#fff!important;border:1px solid #174e3b!important;min-height:40px!important;padding:9px 14px!important;border-radius:7px!important;font:600 14px/1.4 system-ui!important;text-align:center!important;box-shadow:none!important}
+
+/* UAT: complete descriptions grow the viewer; colour always comes from the exact assessment. */
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile .canvas-tile-description,
+body[data-shared-composer=true] #navigator-board .canvas-expandable-tile:not(.inline-expanded) .shared-component-title{
+ display:block!important;-webkit-line-clamp:unset!important;max-height:none!important;overflow:visible!important;white-space:normal!important;
+}
+body[data-shared-composer=true] #navigator-board .canvas-tile-editor textarea{max-height:none;overflow:hidden;min-height:90px}
+body[data-shared-composer=true] #add-step,body[data-shared-composer=true] #navigator-add-step{display:none!important}
+body[data-shared-composer=true] .canvas-expand-all,body[data-shared-composer=true] .canvas-collapse-all{white-space:nowrap;font:500 13px/1.4 system-ui}
+body[data-shared-composer=true] .canvas-add-component{background:#174e3b!important;border:1px solid #174e3b!important;color:#fff!important;min-height:38px;padding:8px 13px!important;border-radius:6px}
+body[data-shared-composer=true] .readable-flow-hint{display:none!important}
+.canvas-status-legend{display:flex;flex:0 0 auto;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:10px 20px;background:#fbfcfa;border-top:1px solid #d9e4df;color:#4b6557;font:400 11px/1.4 system-ui;position:relative;z-index:1}
+.canvas-status-legend strong{font-weight:600}.canvas-status-key{display:inline-flex;align-items:center;gap:6px}.canvas-key-symbol{display:inline-flex;align-items:center;justify-content:center;border:1px solid currentColor;border-radius:50%;height:18px;width:18px;flex:0 0 18px;font-weight:600;background:#f0f2f3;color:#58666e}
+.canvas-status-key[data-check-status=NEEDS_ATTENTION] .canvas-key-symbol{background:#fff5df;color:#805b13}.canvas-status-key[data-check-status=PROBLEM] .canvas-key-symbol{background:#fbeceb;color:#a13731}.canvas-status-key:is([data-check-status=CHECKED],[data-check-status=SCENARIO_CHECKED]) .canvas-key-symbol{background:#e8f4eb;color:#28623b}
+body[data-shared-composer=true] .canvas-viewport-controls{bottom:var(--canvas-footer-height,72px)!important}
+.creation-progress{flex:none;padding:18px 22px;border-bottom:1px solid #d4e1d8;background:#fff;max-height:43vh;overflow:auto;color:#173d2f}
+.creation-progress h3{font-size:17px;margin:0 0 7px}.creation-progress p{font-size:13px;margin:7px 0}.creation-progress-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.creation-progress-heading button{font-size:12px;padding:7px 11px}.creation-progress-list{margin:12px 0 0;padding:0;list-style:none;display:grid;gap:7px}.creation-progress-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;border-top:1px solid #e7eee9;padding-top:7px;font:400 12px/1.5 system-ui}.creation-progress-list li p{grid-column:1/-1;margin:0;color:#52695b}.creation-progress-list [data-phase=failed]{color:#9a302b}.creation-progress-list [data-phase=needs_information]{color:#805b13}.creation-progress-list [data-phase=ready]{color:#28623b}.creation-progress-summary{font:400 12px/1.5 system-ui;color:#52695b}.creation-progress details>summary{cursor:pointer;font:500 12px/1.5 system-ui}
+@media(max-width:800px){.canvas-status-legend{padding:8px 12px;gap:7px 12px}.canvas-status-key{max-width:100%}.creation-progress{padding:14px;max-height:47vh}.canvas-status-key:last-child{flex-basis:100%}body[data-shared-composer=true] .implicit-flow-actions{width:100%}.canvas-status-legend strong{flex-basis:100%}}
+
+.canvas-status-key[data-check-status=READY_TO_TEST] .canvas-key-symbol{background:#eaf2fc;color:#315f92}.canvas-status-key[data-check-status=TEST_PASSED] .canvas-key-symbol{background:#e8f4eb;color:#28623b}.canvas-status-key[data-check-status=TEST_FAILED] .canvas-key-symbol{background:#fbeceb;color:#a13731}.canvas-status-key[data-check-status=DRAFT] .canvas-key-symbol{background:#f0f2f3;color:#596b60}
+
+.canvas-status-key[data-check-status=CONTRACT_APPROVED] .canvas-key-symbol {
+  background:#e8f4eb;
+  color:#28623b;
+}
+body.composer-canvas-layout[data-native-composition=true][data-view=composition][data-shared-composer=true] #navigator-board.implicit-flow-board .native-component.shared-component.implicit-function.friel-definition-card[data-check-status=CONTRACT_APPROVED] {
+  --friel-node-tint:#e8f4eb!important;
+  background:#e8f4eb!important;
+  border-color:#39744b!important;
+}
+body [data-check-status=CONTRACT_APPROVED] .composer-tile-status,
+body [data-check-status=CONTRACT_APPROVED] .canvas-test-label {
+  color:#28623b;
+}
+.canvas-contract-approval {
+  order:-1;
+  margin:0 auto 0 0;
+  color:#4b6557;
+  font:600 13px/1.4 system-ui;
+}
+.canvas-contract-approval[data-approved=true] { color:#28623b }
+.canvas-generate-rune { white-space:nowrap }
+.workflow-approved-branch { background:#e8f4eb; border-color:#39744b; color:#28623b }
+.workflow-approved-branch small { display:block; color:inherit }
+
+body[data-shared-composer=true] .implicit-flow-actions .canvas-rune-export,
+body[data-shared-composer=true] #navigator-board .canvas-evidence-summary .canvas-rune-step {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  font: 600 13px/1.4 system-ui;
+}
+body[data-shared-composer=true] .implicit-flow-actions .canvas-rune-export[data-issue=true],
+body[data-shared-composer=true] #navigator-board .canvas-evidence-summary .canvas-rune-step {
+  color: #714709;
+  background: #fff5df;
+  border: 1px solid #d5b679;
+  border-radius: 6px;
+}
+body[data-shared-composer=true] #navigator-board .canvas-evidence-summary .canvas-rune-step {
+  align-self: flex-start;
+  margin-top: 3px;
+  padding: 4px 9px;
+}
+.rune-export-details {display: grid; gap: 12px; overflow-wrap: anywhere;}
+.rune-export-details h3, .rune-export-details h4, .rune-export-details p {margin: 0;}
+.rune-export-group {display: grid; justify-items: start; gap: 6px; border-bottom: 1px solid #d5e0d9; padding-bottom: 12px;}
+.rune-export-guidance {color: #425d50;}
+.rune-export-actions {display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px;}
+
+dialog.rune-export-dialog {width:min(34rem,calc(100% - 2rem));}
+.rune-export-details {gap:16px;}
+.rune-export-summary {line-height:1.5;}
+.rune-export-steps {margin:0;padding-left:1.3rem;color:#405d50;}
+.rune-export-steps li+li {margin-top:3px;}
+.rune-export-options {border-top:1px solid #d5e0d9;padding-top:12px;}
+.rune-export-options summary {color:#245540;cursor:pointer;font-weight:600;}
+.rune-export-option-list,.rune-export-detail-row {display:grid;justify-items:start;gap:8px;}
+.rune-export-option-list {padding-top:12px;gap:12px;}
+.rune-export-details button {max-width:100%;white-space:normal;}
+.rune-export-feedback {color:#784317;}

@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Friel · Function Builder</title>
+<link rel="stylesheet" href="/assets/blocks.css">
+<script src="/assets/community-messages.js" defer></script><script src="/assets/blocks-core.js" defer></script><script src="/assets/visual-studio.js" defer></script><script src="/assets/placement.js" defer></script><script src="/assets/blocks.js" defer></script></head>
+<body><header><div><img src="/assets/friel-logo.png" alt="Friel"><a id="exit" href="/?desk=functions">← Functions</a></div>
+<div inert><button data-act="new" class="primary">Start again</button><button data-act="saveCopy">Save draft</button></div></header>
+<main inert>
+<div class="top"><div class="function-name"><h1>Function Builder</h1><button id="title" data-act="name" aria-label="Name function"></button></div>
+<div class="tools"><button data-act="undo" id="undo" class="icon" aria-label="Undo" title="Undo"></button><button data-act="redo" id="redo" class="icon" aria-label="Redo" title="Redo"></button>
+<nav aria-label="Function Builder"><button data-act="build">Build</button><button data-act="read">Read rule</button><button data-act="test">Test</button></nav></div></div>
+<div id="page"></div>
+<div id="notice" role="status" aria-live="polite"></div></main>
+<dialog id="pop" aria-labelledby="dialog-title"></dialog>
+</body></html>
