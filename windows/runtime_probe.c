@@ -8,7 +8,10 @@ int main(void) {
  HANDLE h=CreateFileW(file,GENERIC_READ|GENERIC_EXECUTE,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
  printf("file read/execute %lu\n", h==INVALID_HANDLE_VALUE?GetLastError():0);
  if(h!=INVALID_HANDLE_VALUE)CloseHandle(h);
- const wchar_t *names[]={L"msvcp140.dll",L"vcruntime140.dll",L"vcruntime140_1.dll",L"winmm.dll",L"ws2_32.dll",L"dbghelp.dll",L"version.dll",L"jli.dll",file,NULL};
+ HMODULE stub=LoadLibraryExW(file,NULL,DONT_RESOLVE_DLL_REFERENCES);
+ printf("image %lu\\n",stub?0:GetLastError());
+ if(stub)FreeLibrary(stub);
+ const wchar_t *names[]={L"msvcp140.dll",L"vcruntime140.dll",L"vcruntime140_1.dll",L"winmm.dll",L"ws2_32.dll",L"dbghelp.dll",L"version.dll",L"jli.dll",L"psapi.dll",L"bcrypt.dll",L"advapi32.dll",L"user32.dll",L"server\\jvm.dll",file,NULL};
  for(int i=0;names[i];++i){
  HMODULE mod=LoadLibraryW(names[i]);
  DWORD err=mod?0:GetLastError();

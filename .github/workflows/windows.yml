@@ -19,7 +19,7 @@ jobs:
         run: |
           $env:FRIEL_TEST_JDK = $env:JAVA_HOME_21_X64
           $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath
-          cmd /c "call `"$vs/Common7/Tools/VsDevCmd.bat`" -arch=x64 && cl /nologo /MT windows/runtime_probe.c /Fe:probe.exe"
+          cmd /c "call `"$vs/Common7/Tools/VsDevCmd.bat`" -arch=x64 && cl /nologo /MT windows/runtime_probe.c /Fe:probe.exe && dumpbin /dependents `"$env:FRIEL_TEST_JDK/bin/server/jvm.dll`""
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:FRIEL_PROBE = (Resolve-Path probe.exe).Path
           python -B windows/test_guard.py
