@@ -28,7 +28,9 @@ def probe(base,home,log):
         private.parent.mkdir()
         private.write_text('fictional')
         prepare(protected,True)
-        canary=protected/'existing.txt'
+        deep=protected/('generated-'+'t'*112)/('source-'+'u'*110)
+        deep.mkdir(parents=True)
+        canary=deep/'existing.txt'
         canary.write_text('fictional')
         subprocess.run(['C:/Windows/System32/icacls.exe',canary,'/grant:r','*S-1-15-2-1:R'],check=True,stdout=log)
         prepare(protected,False)

@@ -58,8 +58,14 @@ def plain(path):
 
 def verify(path,root=False):
     owner,acl,descriptor=P(),P(),P()
+    # The exact same ACL check must cover deep generated-code paths.
+    name=str(path)
+    if len(name)>=248:
+        if len(path.drive)!=2 or not path.is_absolute() or '..' in path.parts:
+            raise ValueError('Expected absolute local storage')
+        name=chr(92)*2+'?'+chr(92)+name
     err=api(a,'GetNamedSecurityInfoW',D,W,D,D,P,P,P,P,P)(
-        str(path),1,5,ref(owner),None,ref(acl),None,ref(descriptor))
+        name,1,5,ref(owner),None,ref(acl),None,ref(descriptor))
     if err: raise c.WinError(err)
     try:
         control=w.WORD()

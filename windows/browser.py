@@ -37,6 +37,18 @@ def exercise(base,home,log):
         finally:
             proc.stdin.close()
             if proc.wait(timeout=40):raise RuntimeError('UI service shutdown failed')
-        subprocess.run([sys.executable,'-IBS',helper,data],check=True)
+        # Capture diagnostics only from the disposable synthetic library.
+        audit=runpy.run_path(str(helper))
+        longest=0
+        for item in [data,*data.rglob('*')]:
+            try:
+                audit['plain'](item)
+                audit['verify'](item,item==data)
+                longest=max(longest,len(str(item)))
+            except Exception:
+                print('Permission inspection failed',item.relative_to(data),file=log)
+                raise
+        print('Longest UI path',longest,file=log)
+        subprocess.run([sys.executable,'-IBS',helper,data],check=True,stderr=log)
         print('UI workspace permissions passed after close',file=log)
     finally:cleanup(data)
