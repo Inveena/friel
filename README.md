@@ -1,10 +1,14 @@
 # Friel Community
 
-Build contract rules by hand, test them against examples and export verified Rune code. Friel runs locally on your Mac. You can record an observation, use it in a calculation and follow the result through later steps.
+Build contract rules by hand, test them against examples and export verified Rune code. Friel runs locally on your computer. You can record an observation, use it in a calculation and follow the result through later steps.
 
-**Developer preview · 0.5.4 · Apple silicon · Published by Inveena**
+**0.5.4 · Windows public beta · Mac source preview · Published by Inveena**
 
-This repository contains source code. An app download is outside this preview. Use fictional data only. No AI account, API key or private repository is required.
+[Download for Windows 11 x64 and read installation instructions](https://github.com/Inveena/friel/releases/tag/v0.5.4-windows-beta.1)
+
+The Windows installer is unsigned. Stop if you see a security warning. [Code signing policy](#code-signing-policy)
+
+The Mac preview is available as source. Use fictional data only. No AI account, API key or private repository is required.
 
 [Five-minute walkthrough](guide/README.md) · [First calculation](QUICKSTART.md) · [Build locally](#build-from-a-fresh-checkout) · [Report a security concern](SECURITY.md)
 
@@ -61,3 +65,13 @@ Friel runs the rule and independently compiles and runs the generated Rune. Chec
 ## Licence
 
 The original Friel Community code is offered under the [Apache License 2.0](LICENSE). Read [NOTICE](NOTICE) and [third-party terms](THIRD_PARTY.md) for the exceptions, including font, icon, currency and branding information. This repository contains no Java dependency binaries or bundled runtimes.
+
+## Code signing policy
+
+This Windows beta is **unsigned**. We are seeking free signing for future builds. The following attribution applies only to future releases explicitly identified as signed through the programme.
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org/).
+
+[Inveena](https://github.com/Inveena) repository maintainers author and review changes. Inveena organisation owners approve signing requests. External contributions require review. Project members must use multi-factor authentication.
+
+**Privacy.** Friel Community runs locally. It uses a local browser connection and does not send contract data or telemetry to Inveena. Downloads, external links and Windows security checks may use the network. Keep launch links, saved work and exports private. Use fictional data only.
