@@ -29,7 +29,9 @@ def main(log):
         traceback.print_exc(file=log)
         print('Privacy test failed. Continuing independent synthetic checks only.',file=log)
     cleanup=runpy.run_path(str(app/'application/p0-evidence/src/test/compiler/windows_guard.py'))['remove_scratch']
-    scratch=tempfile.mkdtemp(dir=home)
+    scratch=home/'PrivateProof'
+    protection=app/'application/p0-evidence/src/test/compiler/private_directory.py'
+    run(sys.executable,'-IBS',protection,scratch)
     try:
         for version in ['7','9']:
             folder=Path(scratch)/version
@@ -48,6 +50,8 @@ def main(log):
             for step in ['author','reopen','test','boundary']:
                 run(base/'runtime/bin/java.exe','-Dfriel.python='+str(py/'python.exe'),'-Duser.home='+str(home),
                     '-cp',cp,'org.finos.cdm.author.workspace.ManualWorkflow',step,'native-connected/'+version,cwd=work)
+        run(sys.executable,'-IBS',protection,scratch)
+        print('Full synthetic workspace still private after Rune execution',file=log)
     finally:cleanup(scratch)
     if not probe_ok:raise AssertionError('Privacy qualification failed')
     print('Package verification passed',file=log)

@@ -27,6 +27,15 @@ def run(*cmd,cwd=None,env=None):
                         print(log.name,log.read_text(errors='replace')[-700:],flush=True)
         raise
 
+def bundle_python(app,a):
+    if not a.python_zip or not a.sha256 or digest(a.python_zip)!=a.sha256:
+        raise ValueError('Require pinned Windows Python archive')
+    with zipfile.ZipFile(a.python_zip) as z:
+        if any('/' in n or '\\' in n or ':' in n for n in z.namelist()): raise ValueError('Unexpected Python layout')
+        z.extractall(app/'python')
+    run(app/'python/python.exe','-c','import sys,struct;sys.exit(sys.version_info[:2]!=(3,12) or struct.calcsize("P")!=8)')
+    shutil.copy2(app/'python/python.exe',app/'python/python3.exe')
+
 def assemble(t,a):
     lock=root/'function-kit/dependencies.lock.json'
     if digest(lock)!='c8705badc163a4b9f85838958ae9c0a1572943715d70f4df519fddc3a77f3e44':
@@ -66,6 +75,8 @@ def assemble(t,a):
     from runtime_image import runtime_command
     run(*runtime_command(t/"linked"))
     shutil.copytree(t/"linked",stage/"runtime")
+    if os.name=='nt':
+        bundle_python(app,a)
     if a.rehearse:
         # Probe staged source independently from the host launch.
         proof=t/'proof'
@@ -73,12 +84,8 @@ def assemble(t,a):
         run('javac','--release','21','-encoding','UTF-8','-proc:none','-cp',cp,'-d',proof,
             root/'tests/ManualWorkflow.java',p0/'src/test/compiler/ExportInvocation.java',
             p0/'src/main/java/org/finos/cdm/author/function/LocalTypes.java')
-        (app/"python").mkdir()
-        if os.name=='nt':
-            # Host smoke uses the same isolated application layout, without running authored code.
-            (app/"python/python312._pth").touch()
-            # The launcher requires the genuine bundled interpreter on Windows.
-            raise ValueError('Use a packaged Windows test with the pinned Python archive')
+        if os.name!='nt':
+            (app/"python").mkdir()
         inventory(stage)
         env=dict(os.environ,LOCALAPPDATA=str(t))
         def check():
@@ -113,13 +120,8 @@ def assemble(t,a):
                     'org.finos.cdm.author.workspace.ManualWorkflow',step,'native-connected/'+version,cwd=work,env=env)
         print('Host rehearsal passed. No Windows or Rune claim.')
         return
-    if os.name!='nt' or not a.out or a.out.exists() or digest(a.python_zip)!=a.sha256:
+    if os.name!='nt' or not a.out or a.out.exists():
         raise ValueError('Require Windows, fresh destination and pinned Python archive')
-    with zipfile.ZipFile(a.python_zip) as z:
-        if any('/' in n or '\\' in n or ':' in n for n in z.namelist()): raise ValueError('Unexpected Python layout')
-        z.extractall(app/'python')
-    run(app/'python/python.exe','-c','import sys,struct;sys.exit(sys.version_info[:2]!=(3,12) or struct.calcsize("P")!=8)')
-    shutil.copy2(app/'python/python.exe',app/'python/python3.exe')
     run('jpackage','--type','app-image','--name','Friel Community','--vendor','Inveena',
         '--input',app,'--runtime-image',stage/'runtime','--main-jar','host.jar','--icon',root/'assets/Friel.ico','--dest',t/'dist')
     image=t/'dist/Friel Community'
