@@ -6,6 +6,16 @@ Build contract rules by hand, test them against examples and export verified Run
 
 This repository contains source code. An app download is outside this preview. Use fictional data only. No AI account, API key or private repository is required.
 
+[Five-minute walkthrough](guide/README.md) · [First calculation](QUICKSTART.md) · [Build locally](#build-from-a-fresh-checkout) · [Report a security concern](SECURITY.md)
+
+## When does a shortfall trigger a payment?
+
+A fictional agreement requires the full shortfall once it reaches USD 100. Disputes suspend payment. In Function Builder, each branch shows what the parties would pay.
+
+![Function Builder showing the dispute exception and the USD 100 threshold](guide/Call.png)
+
+[Follow the calculation](guide/README.md) and see why one cent can change the payment by USD 100.
+
 ## Build from a fresh checkout
 
 Use a new writable folder and the following tools on your PATH.

@@ -20,7 +20,7 @@ for name,h in pins.items():
     if (cache/name).is_symlink() or digest(cache/name)!=h:sys.exit('Check '+name)
 if any(p.is_symlink() for p in src.rglob('*')):sys.exit('Refusing linked source')
 def tree(source,target):
-    shutil.copytree(source,target,ignore=shutil.ignore_patterns('.DS_Store','__pycache__','.git','build','*.pyc'))
+    shutil.copytree(source,target,ignore=shutil.ignore_patterns('.DS_Store','__pycache__','.git','build','*.pyc','windows_guard.py'))
 def assemble(stage,dest):
     mac=dest/'Contents/MacOS'
     res=dest/'Contents/Resources'
@@ -29,6 +29,7 @@ def assemble(stage,dest):
     for name in ['classes','runtime','application']:
         tree(stage/name,res/name)
     tree(src/'web',res/'web')
+    shutil.copy2(src/'assets/Friel.icns',res/'Friel.icns')
     embed(res/'python')
     shutil.copy2(stage/'function-kit/build/friel-function-kit-1.0.0.jar',res/'kit.jar')
     commands=subprocess.check_output(['/usr/bin/otool','-l',str(mac/'FrielCommunity')],text=True)
@@ -36,7 +37,7 @@ def assemble(stage,dest):
     (dest/'Contents/Info.plist').write_bytes(plistlib.dumps(dict(
         CFBundleName='Friel Community',CFBundleDisplayName='Friel Community',
         CFBundleIdentifier='local.friel.community.beta07',CFBundleExecutable='FrielCommunity',
-        CFBundleShortVersionString='0.5.4',CFBundleVersion="15",CFBundlePackageType='APPL',
+        CFBundleShortVersionString='0.5.4',CFBundleIconFile='Friel.icns',CFBundleVersion="17",CFBundlePackageType='APPL',
         NSPrincipalClass='NSApplication',NSHighResolutionCapable=True,
         LSMinimumSystemVersion=minimum,LSMultipleInstancesProhibited=True)))
     (res/'inventory.json').write_text(json.dumps({p.relative_to(dest).as_posix():digest(p) for p in sorted(dest.rglob('*')) if p.is_file() and p != mac/"FrielCommunity"},indent=2)+'\n')
