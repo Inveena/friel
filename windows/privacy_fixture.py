@@ -107,7 +107,7 @@ def service(base,home,log):
         shutil.copytree(app/'application',work)
         (work/'p0-evidence/target').mkdir()
         cp=os.pathsep.join(map(str,[app/'classes',app/'kit.jar',work/'toolchain/lib/*']))
-        proc=subprocess.Popen([base/'runtime/bin/java.exe','-Dcommunity.session=true','-Duser.home='+str(home),
+        proc=subprocess.Popen([base/'runtime/bin/java.exe','-XX:-UsePerfData','-Dcommunity.session=true','-Duser.home='+str(home),
             '-Dfriel.python='+sys.executable,'-cp',cp,'org.finos.cdm.author.ui.CommunityDesktop',app/'web'],
             cwd=work,stdout=subprocess.PIPE,stdin=subprocess.PIPE,stderr=log)
         try:

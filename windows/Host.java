@@ -78,7 +78,7 @@ public class Host {
             var executable=base.resolve("runtime/bin/"+(File.separatorChar=='/'?"java":"java.exe"));
             String cp=String.join(File.pathSeparator,app+"/classes",app+"/kit.jar",work+"/toolchain/lib/*");
             var pb=new ProcessBuilder(executable.toString(),"-Djava.awt.headless=true","-Xmx760m","-Xss8m",
-                "-Dcommunity.session=true","-Dfriel.python="+python.resolve("python.exe"),"-Duser.home="+home,"-Djava.io.tmpdir="+temp,"-cp",cp,
+                "-XX:-UsePerfData","-Dcommunity.session=true","-Dfriel.python="+python.resolve("python.exe"),"-Duser.home="+home,"-Djava.io.tmpdir="+temp,"-cp",cp,
                 "org.finos.cdm.author.ui.CommunityDesktop",app+"/web").directory(work.toFile());
             var env=pb.environment();
             env.clear();

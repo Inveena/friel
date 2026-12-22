@@ -19,7 +19,7 @@ def exercise(base,home,log):
         (py/'python312._pth').write_text('python312.zip\n.\n../application/p0-evidence/src/test/compiler\n')
         cp=os.pathsep.join(map(str,[app/'classes',app/'kit.jar',work/'toolchain/lib/*']))
         env=dict(os.environ,PATH=str(py)+';'+str(base/'runtime/bin'),TEMP=str(job),TMP=str(job))
-        proc=subprocess.Popen([base/'runtime/bin/java.exe','-Dcommunity.session=true','-Djava.awt.headless=true',
+        proc=subprocess.Popen([base/'runtime/bin/java.exe','-XX:-UsePerfData','-Dcommunity.session=true','-Djava.awt.headless=true',
             '-Xmx760m','-Xss8m','-Duser.home='+str(home),'-Djava.io.tmpdir='+str(job),'-Dfriel.python='+str(py/'python.exe'),
             '-cp',cp,'org.finos.cdm.author.ui.CommunityDesktop',app/'web'],cwd=work,env=env,stdout=subprocess.PIPE,stdin=subprocess.PIPE,stderr=log)
         try:
@@ -39,6 +39,7 @@ def exercise(base,home,log):
             if proc.wait(timeout=40):raise RuntimeError('UI service shutdown failed')
         # Capture diagnostics only from the disposable synthetic library.
         audit=runpy.run_path(str(helper))
+        assert not list(data.rglob('hsperfdata_*')), 'Unexpected performance data'
         longest=0
         for item in [data,*data.rglob('*')]:
             try:
