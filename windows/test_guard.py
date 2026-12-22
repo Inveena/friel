@@ -140,7 +140,36 @@ public class Check {
             with socket.create_connection(interface.getsockname(),timeout=2):
                 interface.accept()[0].close()
             self.config['args'].extend(map(str,[shared,other,*interface.getsockname()]))
-        result=self.execute()
+        scratch=Path(tempfile.gettempdir())
+        before=set(scratch.glob('fw-*'))
+        if native:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                first=pool.submit(self.execute)
+                for _ in range(400):
+                    log=self.root/'output.log'
+                    if log.exists() and b'file limits passed' in log.read_bytes():break
+                    if first.done():self.fail(str(first.result()))
+                    time.sleep(.05)
+                else:self.fail("First worker never reached file test")
+                [active]=set(scratch.glob('fw-*'))-before
+                target=active/'c'/source.name
+                self.assertEqual(target.read_bytes(),source.read_bytes())
+                peer=GuardTest()
+                peer.setUp()
+                self.addCleanup(peer.doCleanups)
+                peer.config.update(jdk=runtime,capture=peer.root/'captured',out=peer.root/'job-456'/'result',
+                                   classes=peer.root/'job-456'/'empty',args=[str(target)])
+                for k in ['capture','out','classes']:peer.config[k].mkdir(parents=True)
+                second=peer.execute()
+                self.assertEqual(second.returncode,0,second.stderr)
+                self.assertFalse(first.done())
+                self.assertTrue(target.is_file())
+                print("Concurrent job input denied")
+                result=first.result()
+        else:
+            result=self.execute()
+        self.assertFalse(set(scratch.glob('fw-*'))-before)
         if native and (self.root/"output.log").exists():print((self.root/"output.log").read_text()[:512])
         self.assertEqual(result.returncode,0,(result.stderr,(self.root/'output.log').read_bytes()
                          if (self.root/'output.log').exists() else b''))

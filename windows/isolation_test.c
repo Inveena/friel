@@ -2,7 +2,13 @@
 #include <windows.h>
 #include <stdio.h>
 int wmain(int argc,wchar_t **args){
- if(argc<6)return 1;
+ if(argc==2){
+  HANDLE probe=CreateFileW(args[1],GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
+  if(probe!=INVALID_HANDLE_VALUE||GetLastError()!=ERROR_ACCESS_DENIED)return 12;
+  printf("concurrent job denied\n");
+  return 0;
+ }
+ if(argc<10)return 1;
  wchar_t **v=args+argc-9;
  setvbuf(stdout,NULL,_IONBF,0);
  printf("fixture pid %lu\n",GetCurrentProcessId());
