@@ -31,6 +31,7 @@ async function main(){
    await fresh.close();mark('Launch ticket replay refused');
   }
   await q('#functions-tab').click();await by('No functions yet').waitFor();
+  await require('./standalone.cjs')({p,mark,q,tap,act,by,save,settle,base,assert});
   await q('#contracts-tab').click();await click('Create contract');
   await q('#create-name').fill('Fictional margin notice');await click('Open Design Studio');
   await by('+ Add step').waitFor();await settle();mark('Created contract');
@@ -82,6 +83,8 @@ async function main(){
   const status=()=>p.evaluate(async id=>(await fetch('/api/workbench/logic-review/'+id+'/readiness')).json(),id);
   const locked=async()=>assert.equal(await p.evaluate(async id=>(await fetch('/api/workbench/logic-review/'+id+'/rune-export')).status,id),409);
   await p.reload();await by('Call').waitFor();await settle();await locked();
+  await q('#view-home').click();await by('Fictional margin notice').click();await by('Call').waitFor();await settle();
+  assert.equal(new URL(p.url()).searchParams.get('composition'),id);
   await p.setViewportSize({width:1024,height:768});await by('+ Add step').waitFor();
   await p.setViewportSize({width:1440,height:860});mark('Reopened draft, unverified export blocked');
   const cases=[[250,false,100,'Boundary'],[249.99,false,0,'Below'],[300,true,0,'Dispute'],[300,false,150,'Above'],[50,false,0,'Floor'],[150,false,0,'Equal posted']];
@@ -122,6 +125,7 @@ async function main(){
   }
   assert.deepEqual(errors,[]);mark('Browser acceptance passed')
  }catch(e){
+  console.error('Step detail',(await q('#source pre').first().textContent({timeout:1000}).catch(()=>'' )).slice(-410));
   console.error('UI state', (await q('body').innerText().catch(()=>'')).slice(-780).replace(/[a-f0-9]{32,}/gi,'[id]'));
   throw e
  }finally{await browser.close()}

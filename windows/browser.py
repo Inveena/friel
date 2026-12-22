@@ -28,6 +28,12 @@ def exercise(base,home,log):
             edge=dict(os.environ,ProgramFiles='C:/Program Files',**{'ProgramFiles(x86)':'C:/Program Files (x86)'})
             edge.update(APPDATA=str(home/'AppData/Roaming'),ComSpec='C:/Windows/System32/cmd.exe',PATH='C:/Windows/System32;C:/Windows')
             subprocess.run([r/'node.exe',r/'browser.cjs'],input=line[6:],env=edge,cwd=data,stdout=log,stderr=log,timeout=1400,check=True)
+        except Exception:
+            for name in ['adapter.log','output.log']:
+                entries=[f for f in data.rglob(name) if f.is_file() and 0<f.stat().st_size<50000]
+                for f in sorted(entries,key=lambda f:f.stat().st_mtime)[-3:]:
+                    print(name,f.read_text(errors='replace')[-700:],file=log)
+            raise
         finally:
             proc.stdin.close()
             if proc.wait(timeout=40):raise RuntimeError('UI service shutdown failed')

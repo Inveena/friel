@@ -47,7 +47,7 @@ jobs:
           if ($LASTEXITCODE) {throw 'Fixture failed'}
           Copy-Item windows/qualification.py $r
           Copy-Item windows/privacy_fixture.py $r
-          Copy-Item windows/browser.cjs,windows/browser.py $r
+          Copy-Item windows/browser.cjs,windows/standalone.cjs,windows/browser.py $r
           Copy-Item (Get-Command node.exe).Source "$r\node.exe"
           Invoke-WebRequest 'https://registry.npmjs.org/playwright-core/-/playwright-core-1.56.1.tgz' -OutFile "$r\driver.tgz"
           $pin=[Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData([IO.File]::ReadAllBytes("$r\driver.tgz")))

@@ -50,6 +50,18 @@ def prepare(p0):
         ('params.get("port").setValue(Integer.toString(port));',''),
         ('"bin","java"','"bin","java.exe"'),
         ('dt_socket,server=n,suspend=y,address=127.0.0.1:"+port','dt_shmem,server=n,suspend=y,address="+channel')])
+    # Windows read-only hardlinks cannot be unlinked safely. Capture a separate
+    # file per job, retaining all upstream and post-execution pin checks.
+    change('native_values_run.py', [
+        ('def capture_library(source,target,expected,root):', """def capture_library(source,target,expected,root):
+ if source.is_symlink() or source.is_junction() or not source.is_file():
+  raise ValueError('Invalid native library')
+ with source.open('rb') as src,target.open('xb') as dest:
+  shutil.copyfileobj(src,dest)
+ if target.is_symlink() or target.stat().st_nlink!=1 or sha(target)!=expected:
+  raise ValueError('Library capture changed')
+
+def unused_posix_library_store(source,target,expected,root):""")])
     # Never trust cached artifacts under Unix-only permission assumptions.
     change('compiled_cache.py',[
         ('str(p.relative_to(root))','p.relative_to(root).as_posix()'),
