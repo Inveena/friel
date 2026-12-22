@@ -1,6 +1,6 @@
-Friel Community • W02 • Windows x64 public beta 1
+Friel Community • Build 20 • Windows x64 public beta 2
 Publisher Inveena • hello@inveena.com
-Application source https://github.com/Inveena/friel/tree/6c2e43625d98cc85d487897a926d280c274bf7d8
+Application source https://github.com/Inveena/friel/tree/69dcbc6ad7520d34020ec128a873d436d91f1d9f
 Windows staging and runtime configuration are in windows/build.py, windows/prepare.py and desktop/runtime_image.py. The application is unsigned.
 
 The portable folder includes a reduced Java runtime built by jlink from Eclipse Temurin 21.0.13.1+2 for Windows x64. See runtime/legal and runtime/release.
@@ -11,4 +11,4 @@ https://www.python.org/downloads/release/python-31210/
 
 Third-party licences remain applicable. Sources.csv lists the upstream Maven source references. The empty listenablefuture compatibility archive contains no classes. Contact Inveena about source access.
 
-W02 omits the separate Microsoft runtime DLLs bundled upstream with Java and Python. Windows supplies the Universal CRT. Obtain a current supported x64 v14 Visual C++ runtime directly from Microsoft. See Microsoft terms.txt and the Python Windows build conditions.
+Build 20 omits the separate Microsoft runtime DLLs bundled upstream with Java and Python. Windows supplies the Universal CRT. Obtain a current supported x64 v14 Visual C++ runtime directly from Microsoft. See Microsoft terms.txt and the Python Windows build conditions.

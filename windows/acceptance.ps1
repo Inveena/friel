@@ -1,7 +1,7 @@
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $root=[Windows.Automation.AutomationElement]::RootElement
-$base=Join-Path $env:LOCALAPPDATA Friel-W02-Beta1
+$base=Join-Path $env:LOCALAPPDATA Friel-Build20-Beta2
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -66,13 +66,14 @@ PressButton $p '^(I Agree|Install)$'
 if(!$p.WaitForExit(20000)){PressButton $p '^Close$'}
 if(!$p.WaitForExit(15000) -or $p.ExitCode){throw 'Installer failed'}
 $files=Get-Content -Raw windows/beta-files.json | ConvertFrom-Json
-if((Get-ChildItem -File -Recurse $base).Count -ne 840){throw 'Unexpected file count'}
+$count=@($files.psobject.Properties).Count
+if($count -lt 840 -or (Get-ChildItem -File -Recurse $base).Count -ne $count){throw 'Unexpected file count'}
 foreach($item in $files.psobject.Properties){
  if((Get-FileHash -LiteralPath (Join-Path $base $item.Name)).Hash -ne $item.Value){throw $item.Name}
 }
-Write-Host '840 files matched'
+Write-Host "$count files matched"
 $exe=Join-Path $base 'Friel Community\Friel Community.exe'
-$link=Join-Path ([Environment]::GetFolderPath('Programs')) 'Friel Community Beta 1.lnk'
+$link=Join-Path ([Environment]::GetFolderPath('Programs')) 'Friel Community Beta 2.lnk'
 if((New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath -ne $exe){throw 'Wrong shortcut'}
 $p=Start-Process $exe -ArgumentList '--check' -PassThru -Wait
 if($p.ExitCode){throw 'Failed to open'}
