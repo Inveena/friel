@@ -1,0 +1,18 @@
+// Diagnostic only. Runs in a disposable sandbox copy on the CI host.
+#include <windows.h>
+#include <stdio.h>
+int main(void) {
+ wchar_t file[32768];
+ GetModuleFileNameW(NULL,file,32768);
+ wcscpy_s(wcsrchr(file,L'\\')+1,32,L"server\\jvm.dll");
+ HANDLE h=CreateFileW(file,GENERIC_READ|GENERIC_EXECUTE,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
+ printf("file read/execute %lu\n", h==INVALID_HANDLE_VALUE?GetLastError():0);
+ if(h!=INVALID_HANDLE_VALUE)CloseHandle(h);
+ const wchar_t *names[]={L"msvcp140.dll",L"vcruntime140.dll",L"vcruntime140_1.dll",L"winmm.dll",L"ws2_32.dll",L"dbghelp.dll",L"version.dll",L"jli.dll",file,NULL};
+ for(int i=0;names[i];++i){
+ HMODULE mod=LoadLibraryW(names[i]);
+ DWORD err=mod?0:GetLastError();
+ printf("library %ls %lu\n",names[i],err);
+ }
+ return 0;
+}

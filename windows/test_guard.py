@@ -118,6 +118,16 @@ public class Check {
                            classes=classes,capture=capture,
                            args=list(map(str,[source,private,source,out/'result.txt',listener.getsockname()[1]])))
         result=self.execute()
+        if result.returncode and os.environ.get('FRIEL_PROBE'):
+            import shutil
+            tmpjdk=self.root/'private-jdk'
+            shutil.copytree(self.config['jdk'],tmpjdk)
+            shutil.copyfile(os.environ['FRIEL_PROBE'],tmpjdk/'bin/java.exe')
+            self.config.update(jdk=tmpjdk,end=time.monotonic()+80)
+            self.config['ack'].unlink(missing_ok=True)
+            diagnostic=self.execute()
+            print(diagnostic.stderr[-500:])
+            if (self.root/'output.log').exists():print((self.root/'output.log').read_text()[-1500:])
         self.assertEqual(result.returncode,0,(result.stderr,(self.root/'output.log').read_bytes()
                          if (self.root/'output.log').exists() else b''))
         listener.settimeout(0.2)
