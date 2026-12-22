@@ -2,25 +2,38 @@ $ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $root=[Windows.Automation.AutomationElement]::RootElement
 $base=Join-Path $env:LOCALAPPDATA Friel-W02-Beta1
-function FindButton($process,$pattern){
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public class TestDialog {
+  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent, int id);
+  [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr handle);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr handle);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr handle, int msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr handle, int msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr handle, StringBuilder text, int count);
+}
+'@
+function PressButton($p,$pattern){
   for($i=0;$i -lt 80;$i++){
-    $c=New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ProcessIdProperty,[int]$process.Id)
-    $w=$root.FindFirst([Windows.Automation.TreeScope]::Children,$c)
-    if($w){
-      $els=$w.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
-      foreach($e in $els){if($e.Current.ControlType.ProgrammaticName -in @('ControlType.Button','ControlType.CheckBox') -and $e.Current.Name.Replace('&','') -match $pattern -and $e.Current.IsEnabled){
-        Write-Host $e.Current.Name
-        return $e
-      }}
+    $p.Refresh()
+    $h=$p.MainWindowHandle
+    if ($h -ne [IntPtr]::Zero){
+      foreach ($id in 1,2) {
+        $b=[TestDialog]::GetDlgItem($h,$id)
+        $name=New-Object System.Text.StringBuilder 128
+        [void][TestDialog]::GetWindowText($b,$name,128)
+        if ($name.ToString().Replace('&','') -match $pattern -and [TestDialog]::IsWindowVisible($b) -and [TestDialog]::IsWindowEnabled($b)) {
+          Write-Host "Testing $name"
+          if(![TestDialog]::PostMessage($b,245,[IntPtr]::Zero,[IntPtr]::Zero)){throw 'Button failed'}
+          return
+        }
+      }
     }
     Start-Sleep -Milliseconds 250
   }
-  if($els){$els | ForEach-Object {Write-Host ($_.Current.Name | Select-Object -First 1)}}
   throw "No $pattern"
-}
-function PressButton($p,$pattern){
- $el=FindButton $p $pattern
- $el.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 function RequireEmpty {
  if(Test-Path $base){throw 'Files installed without consent'}
@@ -34,9 +47,21 @@ if(!$p.WaitForExit(10000)){throw 'Cancel failed'}
 RequireEmpty
 Write-Host 'Silent and cancelled installations left no application'
 $p=Start-Process .\setup.exe -PassThru
-$check=FindButton $p 'accept these terms'
-if($check.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -ne 'Off'){throw 'Preselected consent'}
-$check.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+$check=$null
+for ($i=0;$i -lt 80 -and !$check;$i++) {
+  $p.Refresh()
+  if ($p.MainWindowHandle -ne [IntPtr]::Zero) {
+    $w=[Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+    $els=$w.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+    $check=$els | Where-Object {$_.Current.Name -like 'I accept these terms*'} | Select-Object -First 1
+  }
+  Start-Sleep -Milliseconds 200
+}
+if (!$check){throw 'No consent checkbox'}
+$cb=[IntPtr]$check.Current.NativeWindowHandle
+if ($cb -eq [IntPtr]::Zero -or [TestDialog]::SendMessage($cb,240,[IntPtr]::Zero,[IntPtr]::Zero) -ne [IntPtr]::Zero){throw 'Checkbox missing or preselected'}
+if ([TestDialog]::IsWindowEnabled([TestDialog]::GetDlgItem($p.MainWindowHandle,1))){throw 'Can proceed without consent'}
+[void][TestDialog]::SendMessage($cb,245,[IntPtr]::Zero,[IntPtr]::Zero)
 PressButton $p '^(I Agree|Install)$'
 if(!$p.WaitForExit(20000)){PressButton $p '^Close$'}
 if(!$p.WaitForExit(15000) -or $p.ExitCode){throw 'Installer failed'}
