@@ -27,8 +27,9 @@ jobs:
           $env:TEMP = $env:TMP = $env:RUNNER_TEMP
           $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath
           mkdir fixture/bin -Force
-          cmd /c "call `"$vs/Common7/Tools/VsDevCmd.bat`" -arch=x64 && cl /nologo /MT windows/isolation_test.c ws2_32.lib /Fe:fixture/bin/java.exe"
-          if ($LASTEXITCODE -or !(Test-Path "$env:FRIEL_TEST_JDK/bin/java.exe")) {throw 'Missing test runtime'}
+          cmd /c "call `"$vs/Common7/Tools/VsDevCmd.bat`" -arch=x64 && cl /nologo /MT windows/isolation_test.c ws2_32.lib advapi32.lib /Fe:fixture/bin/java.exe"
+          if ($LASTEXITCODE) {throw 'Native isolation fixture failed to build'}
+          if (!(Test-Path "$env:FRIEL_TEST_JDK/bin/java.exe")) {throw 'Missing test runtime'}
           $env:FRIEL_TEST_NATIVE = (Resolve-Path fixture).Path
           python -B windows/test_guard.py -v
           if ($LASTEXITCODE) {throw 'Worker isolation failed'}
