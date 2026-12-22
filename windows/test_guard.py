@@ -127,10 +127,27 @@ public class Check {
         self.config.update(jdk=runtime, out=out,
                            classes=classes,capture=capture,
                            args=list(map(str,[source,private,source,out/'result.txt',listener.getsockname()[1]])))
+        if native:
+            shared=self.root/'shared.txt'
+            other=self.root/'other.txt'
+            for file,sid in [(shared,'S-1-15-2-1'),(other,'S-1-15-2-123-456-789-321-654-987-345')]:
+                file.write_text('fixture')
+                subprocess.run(['icacls.exe',str(file),'/grant:r','*'+sid+':R','/Q'],check=True)
+            interface=socket.socket()
+            self.addCleanup(interface.close)
+            interface.bind((socket.gethostbyname(socket.gethostname()),0))
+            interface.listen()
+            with socket.create_connection(interface.getsockname(),timeout=2):
+                interface.accept()[0].close()
+            self.config['args'].extend(map(str,[shared,other,*interface.getsockname()]))
         result=self.execute()
         if native and (self.root/"output.log").exists():print((self.root/"output.log").read_text()[:256])
         self.assertEqual(result.returncode,0,(result.stderr,(self.root/'output.log').read_bytes()
                          if (self.root/'output.log').exists() else b''))
+        if native:
+            interface.settimeout(.2)
+            with self.assertRaises(TimeoutError):
+                interface.accept()
         listener.settimeout(0.2)
         with self.assertRaises(TimeoutError):
             listener.accept()

@@ -22,7 +22,7 @@ jobs:
           $env:TMP = $env:RUNNER_TEMP
           $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath
           mkdir fixture/bin -Force
-          cmd /c "call `"$vs/Common7/Tools/VsDevCmd.bat`" -arch=x64 && cl /nologo /MT windows/isolation_test.c ws2_32.lib /Fe:fixture/bin/java.exe && mt -nologo -inputresource:`"$env:FRIEL_TEST_JDK/bin/server/jvm.dll`";2 -out:jvm.manifest"
+          cmd /c "call `"$vs/Common7/Tools/VsDevCmd.bat`" -arch=x64 && cl /nologo /MT windows/isolation_test.c ws2_32.lib advapi32.lib /Fe:fixture/bin/java.exe && mt -nologo -inputresource:`"$env:FRIEL_TEST_JDK/bin/server/jvm.dll`";2 -out:jvm.manifest"
           if (Test-Path jvm.manifest) { Get-Content jvm.manifest | Select-Object -First 15 }
           $env:FRIEL_TEST_NATIVE = (Resolve-Path fixture).Path
           logman start FrielReg -p Microsoft-Windows-Kernel-Registry 0xffffffffffffffff 5 -o reg.etl -f bincirc -max 96 -ets

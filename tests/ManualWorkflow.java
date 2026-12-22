@@ -190,6 +190,7 @@ public final class ManualWorkflow {
             if (!Set.of("QUEUED","RUNNING").contains(report.path("status").asText())) break;
             Thread.sleep(120);
         }
+        if(!report.path("status").asText().equals("COMPLETED")) System.out.println(report.findValues("message"));
         check(report.path("status").asText().equals("COMPLETED"),report.path("status")+" "+report.path("message"));
         check(report.at("/comparison/status").asText().equals("MATCHES"),"Exact comparison did not pass");
         check(new BigDecimal(expected).compareTo(new BigDecimal(report.at("/wholeOutput/actual").asText()))==0,"Wrong amount");

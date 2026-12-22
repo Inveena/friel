@@ -17,7 +17,15 @@ def copy(src,dst):
     shutil.copytree(src,dst,ignore=shutil.ignore_patterns('build','__pycache__','.DS_Store','.git'))
 
 def run(*cmd,cwd=None,env=None):
-    subprocess.run(cmd,cwd=cwd,env=env,check=True,timeout=240)
+    try:
+        subprocess.run(cmd,cwd=cwd,env=env,check=True,timeout=600)
+    except subprocess.CalledProcessError:
+        if 'org.finos.cdm.author.workspace.ManualWorkflow' in cmd:
+            for name in ['adapter.log','output.log','result.json','*.log']:
+                for log in list(cwd.parent.rglob(name))[-4:]:
+                    if log.is_file() and log.stat().st_size<1000000:
+                        print(log.name,log.read_text(errors='replace')[-700:],flush=True)
+        raise
 
 def assemble(t,a):
     lock=root/'function-kit/dependencies.lock.json'
