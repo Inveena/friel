@@ -1,134 +1,22 @@
-name: Windows engineering checks
-on:
-  workflow_dispatch:
+name: Windows public beta installer check
+on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  rehearsal:
-    if: github.event.repository.private == false && github.repository == 'Inveena/friel' && github.ref == 'refs/heads/codex/windows-w02-runtime'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025, windows-11-arm]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+  setup:
+    if: github.event.repository.private == false && github.repository == 'Inveena/friel' && github.ref == 'refs/heads/codex/windows-beta1-setup'
+    runs-on: windows-2025
+    timeout-minutes: 8
     steps:
-      - name: Preserve source bytes
-        run: git config --global core.autocrlf false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Stage locked public dependencies
-        shell: pwsh
+      - name: Fetch exact installer
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $cache = New-Item -Type Directory "$env:RUNNER_TEMP/jars"
-          foreach ($pin in (Get-Content -Raw function-kit/dependencies.lock.json | ConvertFrom-Json)) {
-            $file = Join-Path $cache.FullName (Split-Path $pin.path -Leaf)
-            Invoke-WebRequest ("https://repo.maven.apache.org/maven2/" + $pin.path) -OutFile $file
-            if ((Get-FileHash $file).Hash -ne $pin.sha256) { throw "Unexpected library" }
-          }
-      - name: Build private image with pinned x64 runtimes
-        shell: pwsh
-        run: |
-          Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,OSArchitecture
-          $r = 'C:\FrielQA'
-          mkdir $r
-          Invoke-WebRequest 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip' -OutFile "$r\jdk.zip"
-          if ((Get-FileHash "$r\jdk.zip").Hash -ne 'bbebea1469996b276683c9299c227b294f85c847039c82633218186a4ad4fbf2') {throw 'JDK pin'}
-          tar -xf "$r\jdk.zip" -C $r
-          $env:JAVA_HOME = (Get-ChildItem "$r\jdk*" -Directory).FullName
-          $env:Path = "$env:JAVA_HOME\bin;$env:Path"
-          Invoke-WebRequest 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip' -OutFile "$r\py.zip"
-          $env:TEMP = $env:TMP = $r
-          python -B windows/build.py --offline-cache "$env:RUNNER_TEMP/jars" --out "$r\Friel Community" --python-zip "$r\py.zip" --sha256 4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3
-          if ($LASTEXITCODE) {throw 'Packaging failed'}
-          $app = "$r\Friel Community\app"
-          javac --release 21 -encoding UTF-8 -proc:none -cp "$app\classes;$app\kit.jar;$app\application\toolchain\lib\*" -d "$r\proof" tests/ManualWorkflow.java
-          if ($LASTEXITCODE) {throw 'Fixture failed'}
-          Copy-Item windows/qualification.py $r
-          Copy-Item windows/privacy_fixture.py $r
-          Copy-Item windows/browser.cjs,windows/standalone.cjs,windows/browser.py $r
-          Copy-Item (Get-Command node.exe).Source "$r\node.exe"
-          Invoke-WebRequest 'https://registry.npmjs.org/playwright-core/-/playwright-core-1.56.1.tgz' -OutFile "$r\driver.tgz"
-          $pin=[Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData([IO.File]::ReadAllBytes("$r\driver.tgz")))
-          if ($pin -cne 'hutraynyn31F+Bifme+Ps9Vq59hKuUCz7H1kDOcBs+2oGguKkWTU50bBWrtz34OUWmIwpBTWDxaRPXrIXkgvmQ==') {throw 'Browser driver pin'}
-          $dest=New-Item -Type Directory "$r\node_modules\playwright-core" -Force
-          tar -xzf "$r\driver.tgz" -C $dest.FullName --strip-components 1
-      - name: Exercise package as a fresh standard user
-        shell: pwsh
-        run: |
-          $r = 'C:\FrielQA'
-          $name = 'FrielTest'
-          $secret = ConvertTo-SecureString ((New-Guid).Guid+'aA4!') -AsPlainText -Force
-          $account = New-LocalUser -Name $name -Password $secret
-          try {
-            Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
-            $cred = [pscredential]::new("$env:COMPUTERNAME\$name",$secret)
-            $proc = Start-Process -FilePath "$r\Friel Community\app\python\python.exe" -ArgumentList '-IBS C:\FrielQA\qualification.py' -Credential $cred -LoadUserProfile -WorkingDirectory $r -Wait -PassThru
-            Get-Content "C:\Users\$name\qualification.txt"
-            if ($proc.ExitCode -ne 0) {throw 'Package test failed'}
-          } finally { Remove-LocalUser -Name $name }
-
-      - name: Seal the tested image to the local recipient
-        if: matrix.os == 'windows-2025'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          Set-Location C:\FrielQA
-          @'
-          -----BEGIN CERTIFICATE-----
-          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
-          PI1dKYXlMHZQUibZeL9o
-          -----END CERTIFICATE-----
-          '@ | Set-Content -Encoding ascii public.pem
-          @'
-          import zipfile, pathlib, hashlib
-          root=pathlib.Path("Friel Community")
-          inventory=root/"app/contents.sha256"
-          paths=sorted(root.rglob("*"))
-          actual=[hashlib.sha256(p.read_bytes()).hexdigest()+"  "+p.relative_to(root).as_posix() for p in paths if p.is_file() and p!=inventory]
-          if sorted(actual)!=sorted(inventory.read_text(encoding="utf8").splitlines()): raise ValueError("Package changed")
-          with zipfile.ZipFile("pilot.zip","x",zipfile.ZIP_DEFLATED) as z:
-              for p in paths: z.write(p)
-          '@ | python -I -
-          if ($LASTEXITCODE) {throw 'Image check failed'}
-          $ssl='C:\Program Files\Git\usr\bin\openssl.exe'
-          & $ssl cms -encrypt -binary -aes-256-gcm -in pilot.zip -outform DER -out sealed.cms public.pem
-          if ($LASTEXITCODE) {throw 'Sealing failed'}
-          Write-Host ('Private ZIP SHA256 ' + (Get-FileHash pilot.zip).Hash)
-          Write-Host ('Sealed SHA256 ' + (Get-FileHash sealed.cms).Hash)
-      - name: Transfer ciphertext only
-        if: matrix.os == 'windows-2025'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: sealed-transfer
-          path: C:\FrielQA\sealed.cms
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
+          gh api -H 'Accept: application/octet-stream' repos/Inveena/friel/releases/assets/920820679 > setup.exe
+          if ($LASTEXITCODE -or (Get-FileHash setup.exe).Hash -ne 'ca52e511afdc7e8f8a951e41e32727a2c4e64642cdbc5b6dc30ba7f94f4098de') {throw 'Wrong installer'}
+      - name: Check consent, application inventory and launch
+        shell: powershell
+        run: ./windows/acceptance.ps1
