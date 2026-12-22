@@ -79,6 +79,13 @@ class GuardTest(unittest.TestCase):
     @unittest.skipUnless(sys.platform=='win32' and os.environ.get('FRIEL_TEST_JDK'),
                          'Requires Windows 11 and an explicitly chosen JDK')
     def test_disposable_windows_java(self):
+        self.worker(Path(os.environ['FRIEL_TEST_JDK']).resolve(),False)
+
+    @unittest.skipUnless(sys.platform=='win32' and os.environ.get('FRIEL_TEST_NATIVE'),'Native Windows fixture')
+    def test_native_worker(self):
+        self.worker(Path(os.environ['FRIEL_TEST_NATIVE']).resolve(),True)
+
+    def worker(self,runtime,native):
         capture=self.root/'captured'
         out=self.root/'job-123'/'result'
         classes=out.parent/'empty'
@@ -114,10 +121,14 @@ public class Check {
         # Prove the endpoint is working for the parent before checking the worker.
         with socket.create_connection(listener.getsockname(),timeout=2):
             listener.accept()[0].close()
-        self.config.update(jdk=Path(os.environ['FRIEL_TEST_JDK']).resolve(), out=out,
+        if native:
+            source=capture/'Example.manifest'
+            source.write_text('<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><assemblyIdentity type="win32" name="Friel.Test" version="1.0.0.0"/></assembly>')
+        self.config.update(jdk=runtime, out=out,
                            classes=classes,capture=capture,
                            args=list(map(str,[source,private,source,out/'result.txt',listener.getsockname()[1]])))
         result=self.execute()
+        if native and (self.root/"output.log").exists():print((self.root/"output.log").read_text()[:256])
         self.assertEqual(result.returncode,0,(result.stderr,(self.root/'output.log').read_bytes()
                          if (self.root/'output.log').exists() else b''))
         listener.settimeout(0.2)

@@ -14,6 +14,27 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Verify Windows worker access limits
+        shell: pwsh
+        run: |
+          $env:FRIEL_TEST_JDK = $env:JAVA_HOME_21_X64
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath
+          mkdir fixture/bin -Force
+          cmd /c "call `"$vs/Common7/Tools/VsDevCmd.bat`" -arch=x64 && cl /nologo /MT windows/isolation_test.c ws2_32.lib /Fe:fixture/bin/java.exe && mt -nologo -inputresource:`"$env:FRIEL_TEST_JDK/bin/server/jvm.dll`";2 -out:jvm.manifest"
+          if (Test-Path jvm.manifest) { Get-Content jvm.manifest | Select-Object -First 15 }
+          $env:FRIEL_TEST_NATIVE = (Resolve-Path fixture).Path
+          sxstrace trace -logfile:trace.etl -nostop
+          $tracing = $LASTEXITCODE -eq 0
+          python -B windows/test_guard.py -v
+          $status = $LASTEXITCODE
+          if ($tracing) {
+            sxstrace stoptrace
+            sxstrace parse -logfile:trace.etl -outfile:trace.txt -filter:java.exe
+            Select-String -Path trace.txt -Pattern 'ERROR:|jvm.dll|Example.manifest' | Select-Object -First 15
+          }
+          exit $status
       - name: Stage locked public dependencies
         shell: pwsh
         run: |
@@ -28,11 +49,3 @@ jobs:
         run: |
           $env:PATH = "$env:JAVA_HOME_21_X64/bin;$env:PATH"
           python -B windows/build.py --offline-cache "$env:RUNNER_TEMP/jars" --rehearse
-      - name: Verify Windows worker access limits
-        if: always() && !cancelled()
-        shell: pwsh
-        run: |
-          $env:FRIEL_TEST_JDK = $env:JAVA_HOME_21_X64
-          $env:TEMP = $env:RUNNER_TEMP
-          $env:TMP = $env:RUNNER_TEMP
-          python -B windows/test_guard.py
