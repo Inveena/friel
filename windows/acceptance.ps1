@@ -8,7 +8,10 @@ function FindButton($process,$pattern){
     $w=$root.FindFirst([Windows.Automation.TreeScope]::Children,$c)
     if($w){
       $els=$w.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
-      foreach($e in $els){if($e.Current.Name -match $pattern -and $e.Current.IsEnabled){return $e}}
+      foreach($e in $els){if($e.Current.ControlType.ProgrammaticName -in @('ControlType.Button','ControlType.CheckBox') -and $e.Current.Name.Replace('&','') -match $pattern -and $e.Current.IsEnabled){
+        Write-Host $e.Current.Name
+        return $e
+      }}
     }
     Start-Sleep -Milliseconds 250
   }
@@ -26,7 +29,7 @@ RequireEmpty
 $p=Start-Process .\setup.exe -ArgumentList '/S' -Wait -PassThru
 RequireEmpty
 $p=Start-Process .\setup.exe -PassThru
-PressButton $p 'Cancel'
+PressButton $p '^Cancel$'
 if(!$p.WaitForExit(10000)){throw 'Cancel failed'}
 RequireEmpty
 Write-Host 'Silent and cancelled installations left no application'
@@ -34,8 +37,8 @@ $p=Start-Process .\setup.exe -PassThru
 $check=FindButton $p 'accept these terms'
 if($check.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -ne 'Off'){throw 'Preselected consent'}
 $check.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
-PressButton $p 'Agree'
-if(!$p.WaitForExit(20000)){PressButton $p 'Close'}
+PressButton $p '^(I Agree|Install)$'
+if(!$p.WaitForExit(20000)){PressButton $p '^Close$'}
 if(!$p.WaitForExit(15000) -or $p.ExitCode){throw 'Installer failed'}
 $files=Get-Content -Raw windows/beta-files.json | ConvertFrom-Json
 if((Get-ChildItem -File -Recurse $base).Count -ne 840){throw 'Unexpected file count'}
