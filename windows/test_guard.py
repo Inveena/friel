@@ -141,7 +141,7 @@ public class Check {
                 interface.accept()[0].close()
             self.config['args'].extend(map(str,[shared,other,*interface.getsockname()]))
         result=self.execute()
-        if native and (self.root/"output.log").exists():print((self.root/"output.log").read_text()[:256])
+        if native and (self.root/"output.log").exists():print((self.root/"output.log").read_text()[:512])
         self.assertEqual(result.returncode,0,(result.stderr,(self.root/'output.log').read_bytes()
                          if (self.root/'output.log').exists() else b''))
         if native:

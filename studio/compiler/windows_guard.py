@@ -181,7 +181,7 @@ def supervise(cfg):
         sidtext = W()
         check(api(adv, 'ConvertSidToStringSidW', D, P, P)(sid, ref(sidtext)))
         stack.callback(api(kernel, 'LocalFree', P, P), sidtext)
-        base = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=root, prefix='w-')))
+        base = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='fw-')))
         args = list(cfg['args'])
         for original, short in [(source, 'c'), (jdk, 'j'), (out, 'o'), (classes, 'b')]:
             if original == out and short == 'b':

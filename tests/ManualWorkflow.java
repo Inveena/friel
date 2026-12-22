@@ -92,6 +92,10 @@ public final class ManualWorkflow {
                 var releases = new TestedRuneReleases(storage,logic,tests,exports,Runnable::run);
                 try {
                     check(!releases.readiness(workflow).path("status").asText().equals("READY"), "Untested revision admitted");
+                    var denied=object().put("definitionHash",state.at("/definition/contentHash").asText())
+                        .put("approvalHash","0".repeat(64)).put("artifact","source");
+                    try { releases.download(workflow,denied);throw new AssertionError("Untested download"); }
+                    catch (RuneFunctions.Failure f) {check(f.status==409,f.code);}
                     run(tests,releases,state,"0","0");
                     var request = run(tests,releases,state,"3","24");
                     var ready = releases.readiness(workflow);
@@ -102,6 +106,8 @@ public final class ManualWorkflow {
                     check(releases.readiness(workflow).path("status").asText().equals("APPROVED"),"Approval missing");
                     ObjectNode download=object().put("definitionHash",request.path("definitionHash").asText())
                             .put("approvalHash",approval.path("contentHash").asText()).put("artifact","source");
+                    try { releases.download(workflow,denied);throw new AssertionError("Wrong approval accepted"); }
+                    catch (RuneFunctions.Failure f) {check(f.status==409,f.code);}
                     byte[] source = releases.download(workflow,download).bytes();
                     check(source.length>0,"Missing source");
                     var reopenedReleases = new TestedRuneReleases(storage,logic,tests,exports,Runnable::run);
@@ -145,6 +151,17 @@ public final class ManualWorkflow {
             var product = node("multiply");
             product.set("left",node("reference").put("inputId",port));
             product.set("right",node("number").put("value",first ? "2" : "4"));
+            if (first) {
+                var guard=node("gt");
+                guard.set("left",node("reference").put("inputId",port));
+                guard.set("right",node("number").put("value","0"));
+                var decision=node("if");
+                var rule=decision.putArray("rules").addObject().put("id",id());
+                rule.set("when",guard);
+                rule.set("then",product);
+                decision.set("otherwise",node("number").put("value","0"));
+                product=decision;
+            }
             r.putObject("set").put("id",id()).put("target",output).set("expression",product);
             StudioFunctions.validate(fn,profile);
             var saved = functions.save(fid,object().put("expectedDraftRevision",1).set("step",fn));
