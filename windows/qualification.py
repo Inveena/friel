@@ -21,6 +21,7 @@ def main(log):
     import runpy
     checks=runpy.run_path(str(r/"privacy_fixture.py"))
     checks["service"](base,home,log)
+    runpy.run_path(str(r/'browser.py'))['exercise'](base,home,log)
     probe_ok=False
     try:
         checks["probe"](base,home,log)

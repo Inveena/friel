@@ -47,6 +47,13 @@ jobs:
           if ($LASTEXITCODE) {throw 'Fixture failed'}
           Copy-Item windows/qualification.py $r
           Copy-Item windows/privacy_fixture.py $r
+          Copy-Item windows/browser.cjs,windows/browser.py $r
+          Copy-Item (Get-Command node.exe).Source "$r\node.exe"
+          Invoke-WebRequest 'https://registry.npmjs.org/playwright-core/-/playwright-core-1.56.1.tgz' -OutFile "$r\driver.tgz"
+          $pin=[Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData([IO.File]::ReadAllBytes("$r\driver.tgz")))
+          if ($pin -cne 'hutraynyn31F+Bifme+Ps9Vq59hKuUCz7H1kDOcBs+2oGguKkWTU50bBWrtz34OUWmIwpBTWDxaRPXrIXkgvmQ==') {throw 'Browser driver pin'}
+          $dest=New-Item -Type Directory "$r\node_modules\playwright-core" -Force
+          tar -xzf "$r\driver.tgz" -C $dest.FullName --strip-components 1
       - name: Exercise package as a fresh standard user
         shell: pwsh
         run: |
