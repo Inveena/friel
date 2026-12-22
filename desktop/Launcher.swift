@@ -40,6 +40,8 @@ private func verifyAssets(_ bundle: URL, _ assets: URL) throws {
         if type == .typeDirectory || file.path==index.path { continue }
         if file.lastPathComponent==".DS_Store" && type == .typeRegular {continue}
         let relative=String(file.path.dropFirst(bundle.path.count+1))
+        // Apple staples its notarisation ticket here after signing. Never follow links.
+        if relative == "Contents/CodeResources" && type == .typeRegular { continue }
         if relative == "Contents/MacOS/FrielCommunity" ||
             relative == "Contents/_CodeSignature/CodeResources" { continue }
         guard type == .typeRegular, let expected=items[relative] else {throw damaged}

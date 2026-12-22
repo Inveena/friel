@@ -1,6 +1,6 @@
 # Security and private reporting
 
-Security reports for the 0.5.4 Windows public beta and Mac source preview belong in the repository’s **Security → Advisories → Report a vulnerability** form. If the form is unavailable, email Inveena privately at [hello@inveena.com](mailto:hello@inveena.com). Never post a security report in public issues or pull requests.
+Security reports for the 0.5.4 Windows and Mac public betas belong in the repository’s **Security → Advisories → Report a vulnerability** form. If the form is unavailable, email Inveena privately at [hello@inveena.com](mailto:hello@inveena.com). Never post a security report in public issues or pull requests.
 
 Include the version, operating system, impact, and a minimal fictional case. Remove personal information, contracts, saved libraries, session information, credentials and private paths. Avoid screenshots of real work.
 
