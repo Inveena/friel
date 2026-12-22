@@ -194,8 +194,12 @@ def supervise(cfg):
         sidtext = W()
         check(api(adv, 'ConvertSidToStringSidW', D, P, P)(sid, ref(sidtext)))
         stack.callback(api(kernel, 'LocalFree', P, P), sidtext)
-        base = Path(tempfile.mkdtemp(prefix='fw-'))
+        import runpy
+        private=runpy.run_path(str(Path(__file__).with_name('private_directory.py')))
+        base = Path(tempfile.gettempdir()) / ('fw-'+uuid.uuid4().hex[:20])
+        private['create'](base)
         stack.callback(remove_scratch, base)
+        private['verify'](base,True)
         args = list(cfg['args'])
         for original, short in [(source, 'c'), (jdk, 'j'), (out, 'o'), (classes, 'b')]:
             if original == out and short == 'b':

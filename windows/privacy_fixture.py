@@ -15,6 +15,27 @@ def probe(base,home,log):
         inherited=shared/'library'/'contract.txt'
         inherited.parent.mkdir()
         inherited.write_text('fictional')
+        helper=guard.with_name('private_directory.py')
+        def prepare(folder,ok):
+            p=subprocess.run([sys.executable,'-IBS',helper,folder],capture_output=True)
+            if ok: assert p.returncode==0,p.stderr
+            else: assert p.returncode!=0 and b'ValueError' in p.stderr,p.stderr
+        prepare(inherited.parent,False)
+        assert inherited.read_text()=='fictional'
+        protected=shared/'protected'
+        prepare(protected,True)
+        private=protected/'library'/'contract.txt'
+        private.parent.mkdir()
+        private.write_text('fictional')
+        prepare(protected,True)
+        canary=protected/'existing.txt'
+        canary.write_text('fictional')
+        subprocess.run(['C:/Windows/System32/icacls.exe',canary,'/grant:r','*S-1-15-2-1:R'],check=True,stdout=log)
+        prepare(protected,False)
+        assert canary.read_text()=='fictional'
+        canary.unlink()
+        prepare(protected,True)
+        print('Shared tree and shared descendant rejected. Protected tree reopened.',file=log)
         capture=root/'c'
         classes=root/'classes'
         out=root/'job'/'out'
@@ -90,22 +111,36 @@ def service(base,home,log):
         try:
             line=proc.stdout.readline().decode().strip()
             assert line.startswith('READY http://127.0.0.1:')
-            port=int(line.rstrip('/').split(':')[-1])
-            def get(path,status,**headers):
+            address,ticket=line.split('/launch#')
+            port=int(address.split(':')[-1])
+            assert len(ticket)==64
+            origin='http://127.0.0.1:'+str(port)
+            def get(path,status,method="GET",**headers):
                 with __import__('contextlib').closing(http.client.HTTPConnection('127.0.0.1',port,timeout=8)) as c:
-                    c.request('GET',path,headers=headers)
+                    c.request(method,path,headers=headers)
                     res=c.getresponse()
                     assert res.status==status,(path,res.status)
                     assert res.getheader('Cache-Control')=='no-store'
-                    res.read()
-                    return res.getheader('Set-Cookie')
-            key=get('/',200)
-            assert 'SameSite=Strict' in key and 'HttpOnly' in key
+                    assert not res.getheader("Set-Cookie")
+                    return res.read().decode()
+            assert ticket not in get('/launch',200)
+            assert '/assets/session.js' in get('/',200)
+            assert 'X-Friel-Session' in get('/assets/session.js',200)
             api='/api/functions'
             get(api,403)
-            get(api,403,Cookie=key.split(';')[0],Origin='https://example.invalid')
-            get(api,200,Cookie=key.split(';')[0])
-            print('Local session and origin checks passed',file=log)
+            get(api,403,**{'X-Friel-Session':ticket})
+            def claim(value,status,site=origin):
+                return get('/launch',status,'POST',**{'Origin':site,'X-Friel-Launch':value})
+            claim(ticket,403,'https://example.invalid')
+            claim('bad',403)
+            key=claim(ticket,200)
+            assert len(key)==64 and key!=ticket
+            claim(ticket,403)
+            get(api,403)
+            get(api,403,**{'X-Friel-Session':'wrong'})
+            get(api,403,**{'X-Friel-Session':key,'Origin':'https://example.invalid'})
+            get(api,200,**{'X-Friel-Session':key})
+            print('Direct access, wrong key, replay and wrong origin refused. Valid session passed.',file=log)
         finally:
             proc.stdin.close()
             assert proc.wait(timeout=30)==0

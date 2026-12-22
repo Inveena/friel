@@ -48,6 +48,12 @@ def assemble(t,a):
     from prepare import prepare
     prepare(p0)
     copy(root/'web',app/'web')
+    if os.name=='nt':
+        shutil.copy2(root/'windows/session.js',app/'web/session.js')
+        for html in (app/'web').glob('*.html'):
+            text=html.read_text(encoding='utf8')
+            if text.count('<head>')!=1:raise ValueError('Unexpected HTML entry')
+            html.write_text(text.replace('<head>','<head><script src="/assets/session.js"></script>'),encoding='utf8')
     shutil.copy2(kit/'build/friel-function-kit-1.0.0.jar',app/'kit.jar')
     copy(root/'values',t/'values')
     files=sorted((t/'values').glob('*.java'))+sorted((p0/'src/main/java').rglob('*.java'))
@@ -71,6 +77,8 @@ def assemble(t,a):
         if os.name=='nt':
             # Host smoke uses the same isolated application layout, without running authored code.
             (app/"python/python312._pth").touch()
+            # The launcher requires the genuine bundled interpreter on Windows.
+            raise ValueError('Use a packaged Windows test with the pinned Python archive')
         inventory(stage)
         env=dict(os.environ,LOCALAPPDATA=str(t))
         def check():
