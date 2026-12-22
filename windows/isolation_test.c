@@ -4,15 +4,24 @@
 int wmain(int argc,wchar_t **args){
  if(argc<6)return 1;
  wchar_t **v=args+argc-5;
+ setvbuf(stdout,NULL,_IONBF,0);
+ ACTCTXW act={sizeof(act)};
+ act.lpSource=v[0];
+ HANDLE ctx=CreateActCtxW(&act);
+ printf("standalone manifest status %lu\n",ctx==INVALID_HANDLE_VALUE?GetLastError():0);
+ if(ctx!=INVALID_HANDLE_VALUE)ReleaseActCtx(ctx);
+ printf("testing file limits\n");
  HANDLE h=CreateFileW(v[1],GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
  if(h!=INVALID_HANDLE_VALUE||GetLastError()!=ERROR_ACCESS_DENIED)return 2;
  h=CreateFileW(v[2],GENERIC_WRITE,0,NULL,OPEN_EXISTING,0,NULL);
  if(h!=INVALID_HANDLE_VALUE||GetLastError()!=ERROR_ACCESS_DENIED)return 3;
+ printf("file limits passed\n");
  WSADATA data;
- if(WSAStartup(MAKEWORD(2,2),&data))return 4;
+ int w=WSAStartup(MAKEWORD(2,2),&data); printf("winsock %d\n",w);if(w)return 4;
  SOCKET sock=socket(AF_INET,SOCK_STREAM,0);
  struct sockaddr_in dest={0};
  dest.sin_family=AF_INET;dest.sin_port=htons(_wtoi(v[4]));dest.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+ printf("socket status %d\n",sock==INVALID_SOCKET?WSAGetLastError():0);
  if(sock==INVALID_SOCKET||connect(sock,(struct sockaddr*)&dest,sizeof(dest))==0)return 5;
  printf("loopback refusal %d\n",WSAGetLastError());
  closesocket(sock);
@@ -20,10 +29,5 @@ int wmain(int argc,wchar_t **args){
  DWORD n;
  if(h==INVALID_HANDLE_VALUE||!WriteFile(h,"ok",2,&n,NULL)||n!=2)return 6;
  CloseHandle(h);
- ACTCTXW act={sizeof(act)};
- act.lpSource=v[0];
- HANDLE ctx=CreateActCtxW(&act);
- printf("standalone manifest status %lu\n",ctx==INVALID_HANDLE_VALUE?GetLastError():0);
- if(ctx!=INVALID_HANDLE_VALUE)ReleaseActCtx(ctx);
  return 0;
 }

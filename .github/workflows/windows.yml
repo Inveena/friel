@@ -31,8 +31,8 @@ jobs:
           $status = $LASTEXITCODE
           if ($tracing) {
             sxstrace stoptrace
-            sxstrace parse -logfile:trace.etl -outfile:trace.txt -filter:java.exe
-            Select-String -Path trace.txt -Pattern 'ERROR:|jvm.dll|Example.manifest' | Select-Object -First 15
+            sxstrace parse -logfile:trace.etl -outfile:trace.txt
+            Select-String -Path trace.txt -Pattern 'ERROR:|jvm.dll|Example.manifest|java.exe' | Select-Object -First 15
           }
           exit $status
       - name: Stage locked public dependencies
