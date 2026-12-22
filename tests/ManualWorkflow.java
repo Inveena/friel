@@ -96,12 +96,24 @@ public final class ManualWorkflow {
                         .put("approvalHash","0".repeat(64)).put("artifact","source");
                     try { releases.download(workflow,denied);throw new AssertionError("Untested download"); }
                     catch (RuneFunctions.Failure f) {check(f.status==409,f.code);}
+                    run(tests,releases,state,"-1","0");
                     run(tests,releases,state,"0","0");
                     var request = run(tests,releases,state,"3","24");
                     var ready = releases.readiness(workflow);
                     check(ready.path("status").asText().equals("READY"), ready.toString());
                     request.put("flowBasis",logic.view(workflow,0).path("flowBasis").asText())
                            .put("evidenceHash",ready.path("evidenceHash").asText());
+                    check(ready.path("cases").size()==3,"Missing cases");
+                    for(var row:ready.path("cases")){
+                        var trace=row.path("observed");
+                        var arms=trace.path("arms");
+                        check(trace.path("calls").size()==2 && arms.size()==1 &&
+                            arms.elements().next().asInt(-1)==(row.path("name").asText().equals("Units 3")?0:1),"Incorrect branch");
+                    }
+                    for(String field:java.util.List.of("proofHash","evidenceHash")){
+                        try { releases.approve(workflow,request.deepCopy().put(field,"0".repeat(64)));throw new AssertionError(field); }
+                        catch (RuneFunctions.Failure f) {check(f.status==409,f.code);}
+                    }
                     var approval = releases.approve(workflow,request);
                     check(releases.readiness(workflow).path("status").asText().equals("APPROVED"),"Approval missing");
                     ObjectNode download=object().put("definitionHash",request.path("definitionHash").asText())
@@ -114,6 +126,10 @@ public final class ManualWorkflow {
                     try {
                         check(Arrays.equals(source,reopenedReleases.download(workflow,download).bytes()),"Reopened export differs");
                     } finally { reopenedReleases.close(); }
+                    run(tests,releases,state,"2","17");
+                    try { releases.download(workflow,download);throw new AssertionError("Outdated export accepted"); }
+                    catch (RuneFunctions.Failure f) {check(f.status==409,f.code);}
+                    System.out.println("Branch traces, mismatch and stale evidence controls passed.");
                     System.out.println("Synthetic approval passed. Reopened verified Rune bytes " + source.length);
                 } finally { releases.close(); }
             }
@@ -209,6 +225,12 @@ public final class ManualWorkflow {
         }
         if(!report.path("status").asText().equals("COMPLETED")) System.out.println(report.findValues("message"));
         check(report.path("status").asText().equals("COMPLETED"),report.path("status")+" "+report.path("message"));
+        if(units.equals("2")){
+            check(report.at("/comparison/status").asText().equals("DIFFERENT"),"Wrong expectation accepted");
+            var status=releases.readiness(workflow).path("status").asText();
+            check(!status.equals("APPROVED")&&!status.equals("READY"),"Mismatch admitted "+status);
+            return object();
+        }
         check(report.at("/comparison/status").asText().equals("MATCHES"),"Exact comparison did not pass");
         check(new BigDecimal(expected).compareTo(new BigDecimal(report.at("/wholeOutput/actual").asText()))==0,"Wrong amount");
         var request=object().put("definitionHash",hash).put("testId",test).put("reportHash",report.path("reportHash").asText());
