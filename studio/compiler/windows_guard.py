@@ -114,9 +114,36 @@ def attest(kernel, adv, proc, job, sid, stack):
     package = info(31)
     actual = P.from_buffer(package).value
     if not (member.value and actual and api(adv, 'EqualSid', D, P, P)(actual, sid)
-            and D.from_buffer(info(29)).value and D.from_buffer(info(46)).value
+            and D.from_buffer(info(29)).value
             and not D.from_buffer(info(30)).value):
         raise RuntimeError('Unconfirmed restricted AppContainer or job')
+
+
+    # Confirm the effective access of this exact suspended worker token.
+    # The normal user is granted bit 1 in both DACLs. Only the restricted
+    # side changes. A standard AppContainer would get both grants.
+    impersonation=P()
+    check(api(adv,'DuplicateToken',D,P,D,P)(token,2,ref(impersonation)))
+    stack.callback(kernel.CloseHandle,impersonation)
+    sidtext=W()
+    check(api(adv,'ConvertSidToStringSidW',D,P,P)(sid,ref(sidtext)))
+    stack.callback(api(kernel,'LocalFree',P,P),sidtext)
+    def grants(principal):
+        desc=P()
+        policy='O:SYG:SYD:(A;;0x1;;;WD)(A;;0x1;;;'+principal+')'
+        check(api(adv,'ConvertStringSecurityDescriptorToSecurityDescriptorW',D,W,D,P,P)(
+            policy,1,ref(desc),None))
+        stack.callback(kernel.LocalFree,desc)
+        mapping=(D*4)(1,2,4,7)
+        privileges=c.create_string_buffer(4096)
+        length,rights,allowed=D(4096),D(),D()
+        check(api(adv,'AccessCheck',D,P,P,D,P,P,P,P,P)(
+            desc,impersonation,1,mapping,privileges,ref(length),ref(rights),ref(allowed)))
+        return bool(allowed.value),rights.value
+    own=grants(sidtext.value)
+    broad=grants('S-1-15-2-1')
+    if own!=(True,1) or broad!=(False,0):
+        raise RuntimeError(f'Unexpected AppContainer permissions {own}, {broad}')
 
 
 def supervise(cfg):
