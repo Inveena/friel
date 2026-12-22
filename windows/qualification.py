@@ -22,7 +22,9 @@ def main(log):
     checks=runpy.run_path(str(r/"privacy_fixture.py"))
     checks["service"](base,home,log)
     checks["probe"](base,home,log)
-    with tempfile.TemporaryDirectory(dir=home) as scratch:
+    cleanup=runpy.run_path(str(app/'application/p0-evidence/src/test/compiler/windows_guard.py'))['remove_scratch']
+    scratch=tempfile.mkdtemp(dir=home)
+    try:
         for version in ['7','9']:
             folder=Path(scratch)/version
             work=folder/'application'
@@ -40,6 +42,7 @@ def main(log):
             for step in ['author','reopen','test','boundary']:
                 run(base/'runtime/bin/java.exe','-Dfriel.python='+str(py/'python.exe'),'-Duser.home='+str(home),
                     '-cp',cp,'org.finos.cdm.author.workspace.ManualWorkflow',step,'native-connected/'+version,cwd=work)
+    finally:cleanup(scratch)
     print('Package verification passed',file=log)
 with (home/'qualification.txt').open('x',encoding='utf8',buffering=1) as log:
     try:main(log)

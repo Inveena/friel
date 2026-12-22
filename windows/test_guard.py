@@ -25,6 +25,18 @@ class GuardTest(unittest.TestCase):
         self.config = dict(args=['-version'], end=time.monotonic()+90, parent=os.getppid(),
                            id=uuid.uuid4().hex, root=self.root, ack=self.root/'guard.done')
 
+    def test_bounded_cleanup(self):
+        from unittest.mock import patch
+        failure=PermissionError()
+        failure.winerror=32
+        with patch('time.sleep'), patch('shutil.rmtree',side_effect=[failure,None]) as delete:
+            guard['remove_scratch'](self.root)
+            self.assertEqual(delete.call_count,2)
+        with patch('time.sleep'), patch('shutil.rmtree',side_effect=failure) as delete:
+            with self.assertRaises(PermissionError):
+                guard['remove_scratch'](self.root)
+            self.assertEqual(delete.call_count,7)
+
     def test_abi_layout(self):
         self.assertEqual([ctypes.sizeof(guard[k]) for k in ('Startup','Limits','Capabilities','Process')],
                          [112,144,24,24])

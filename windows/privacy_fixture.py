@@ -1,5 +1,5 @@
 """Benign fixtures on disposable workers. No application data or HTTP requests."""
-import json, os, socket, subprocess, sys, tempfile, time, uuid
+import json, os, shutil, socket, subprocess, sys, tempfile, time, uuid
 from pathlib import Path
 
 def probe(base,home,log):

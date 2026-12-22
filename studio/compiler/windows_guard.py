@@ -146,6 +146,19 @@ def attest(kernel, adv, proc, job, sid, stack):
         raise RuntimeError(f'Unexpected AppContainer permissions {own}, {broad}')
 
 
+def remove_scratch(path):
+    # Windows can retain an image mapping briefly after job termination.
+    # Retry only deletion of our private scratch. Never rerun the command.
+    for delay in (0, .05, .1, .2, .4, .8, 1):
+        if delay: time.sleep(delay)
+        try:
+            shutil.rmtree(path)
+            return
+        except PermissionError as err:
+            if getattr(err, 'winerror', None) not in (5, 32, 33) or delay == 1:
+                raise
+
+
 def supervise(cfg):
     if sys.platform != 'win32' or c.sizeof(P) != 8 or sys.getwindowsversion().build < 22000:
         raise RuntimeError('Windows 11 x64 guard unavailable')
@@ -181,7 +194,8 @@ def supervise(cfg):
         sidtext = W()
         check(api(adv, 'ConvertSidToStringSidW', D, P, P)(sid, ref(sidtext)))
         stack.callback(api(kernel, 'LocalFree', P, P), sidtext)
-        base = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='fw-')))
+        base = Path(tempfile.mkdtemp(prefix='fw-'))
+        stack.callback(remove_scratch, base)
         args = list(cfg['args'])
         for original, short in [(source, 'c'), (jdk, 'j'), (out, 'o'), (classes, 'b')]:
             if original == out and short == 'b':
@@ -325,6 +339,7 @@ def supervise(cfg):
 if __name__ == '__main__':
     config = json.load(sys.stdin)
     code = supervise(config)
+    validate(config)
     with Path(config['ack']).open('x', encoding='ascii') as receipt:
         receipt.write(config['id'])
     sys.exit(code)
