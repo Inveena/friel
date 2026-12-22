@@ -1,0 +1,12 @@
+Friel Community 0.5.4 | Windows public beta 1
+Inveena Limited | hello@inveena.com
+
+Try this unsigned beta with fictional information only. Leave Windows security settings on. Stop if Windows or your organisation blocks it or displays a security warning.
+
+Open Friel Community Beta 1 from Start. Your browser connects to a service on this PC. Keep the Friel window open while you work. Close the tab and quit the small Friel window when finished. Keep the launch address private.
+
+Try recording two observations and adding a calculation. Test with values you can check by hand. Verify the result before approving your fictional example for export. Close and reopen the app to check your work.
+
+To uninstall, quit Friel, remove the Friel Community Beta 1 shortcut from the Start menu folder (shell:programs) and delete %LOCALAPPDATA%\Friel-W02-Beta1. This leaves the separate test library in %LOCALAPPDATA%\Friel Community Engineering 08. Keep it if you want to retain your work.
+
+Send feedback to hello@inveena.com. Exclude personal details, contracts, local addresses, screenshots and test files.
