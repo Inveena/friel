@@ -159,10 +159,10 @@ public class Check {
                 peer.setUp()
                 self.addCleanup(peer.doCleanups)
                 peer.config.update(jdk=runtime,capture=peer.root/'captured',out=peer.root/'job-456'/'result',
-                                   classes=peer.root/'job-456'/'empty',args=[str(target)])
+                                   classes=peer.root/'job-456'/'empty',args=['peer-check',str(target)])
                 for k in ['capture','out','classes']:peer.config[k].mkdir(parents=True)
                 second=peer.execute()
-                self.assertEqual(second.returncode,0,second.stderr)
+                self.assertEqual(second.returncode,0,(second.stderr,(peer.root/'output.log').read_bytes()))
                 self.assertFalse(first.done())
                 self.assertTrue(target.is_file())
                 print("Concurrent job input denied")

@@ -2,8 +2,8 @@
 #include <windows.h>
 #include <stdio.h>
 int wmain(int argc,wchar_t **args){
- if(argc==2){
-  HANDLE probe=CreateFileW(args[1],GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
+ if(argc>=3 && !wcscmp(args[argc-2],L"peer-check")){
+  HANDLE probe=CreateFileW(args[argc-1],GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
   if(probe!=INVALID_HANDLE_VALUE||GetLastError()!=ERROR_ACCESS_DENIED)return 12;
   printf("concurrent job denied\n");
   return 0;
