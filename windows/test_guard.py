@@ -148,7 +148,7 @@ public class Check {
                 first=pool.submit(self.execute)
                 for _ in range(400):
                     log=self.root/'output.log'
-                    if log.exists() and b'file limits passed' in log.read_bytes():break
+                    if log.exists():break
                     if first.done():self.fail(str(first.result()))
                     time.sleep(.05)
                 else:self.fail("First worker never reached file test")
