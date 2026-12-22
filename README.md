@@ -8,7 +8,7 @@
 
 | Platform | How to start |
 | --- | --- |
-| **Windows 11 · Intel or AMD x64** | [Download the public beta](https://github.com/Inveena/friel/releases/tag/v0.5.4-windows-beta.1) · [Installation and removal](windows/README.md) |
+| **Windows 11 · Intel or AMD x64** | [Download the public beta](https://github.com/Inveena/friel/releases/tag/v0.5.4-windows-beta.2) · [Installation and removal](windows/README.md) |
 | **Mac · Apple silicon · macOS 27.2+** | [Download the public beta](https://github.com/Inveena/friel/releases/tag/v0.5.4-macos-beta.1) · [Installation and removal](MAC.md) |
 | **Any browser** | [See the worked example](guide/README.md) without installing anything. |
 
