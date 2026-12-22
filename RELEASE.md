@@ -3,7 +3,7 @@
 ## Current public builds
 
 - [Windows 11 x64 beta 1](https://github.com/Inveena/friel/releases/tag/v0.5.4-windows-beta.1) is an unsigned evaluation release. The tag identifies the [original application source](https://github.com/Inveena/friel/tree/6c2e43625d98cc85d487897a926d280c274bf7d8). The companion ZIP adds the installer recipe, dependency sources and notices. Keep the tag and published files unchanged.
-- [Mac public beta 1](https://github.com/Inveena/friel/releases/tag/v0.5.4-macos-beta.1) is build 19 for Apple silicon on macOS 27.2 or later. Use the release’s matching source and notices ZIP for this build. It combines the [original Mac source](https://github.com/Inveena/friel/tree/6aa5090ad83cd00822a4a0b0dc9e9742b4071361) with the build 19 launcher and version. The repository also includes subsequent Windows changes.
+- [Mac public beta 1](https://github.com/Inveena/friel/releases/tag/v0.5.4-macos-beta.1) is build 20 for Apple silicon on macOS 27.2 or later. Use the release’s matching source and notices ZIP for this build. It combines the [original Mac source](https://github.com/Inveena/friel/tree/6aa5090ad83cd00822a4a0b0dc9e9742b4071361) with the dedicated Mac window and Build 20 library changes. The repository also includes subsequent Windows changes.
 
 ## Before merging
 

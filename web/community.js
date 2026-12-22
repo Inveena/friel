@@ -16,7 +16,7 @@
  const route='/api/workbench/compositions';
  let current=null, section='contracts', items=[], serial=0, zoom;
  const link=id=>'/?'+new URLSearchParams({composition:id,view:'composition',calculationSequence:'1'});
- const tabNames=['contracts','functions','documents'];
+ const tabNames=['contracts','functions','documents','trash'];
  const code=id=>'/rune-workspace?viewCode=1&composition='+encodeURIComponent(id);
  function showView(view){
     document.body.dataset.view=view;
@@ -120,6 +120,92 @@
     const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(doc.data),c=>c.charCodeAt(0))],{type:'application/octet-stream'}));
     const a=el('a');a.href=url;a.download=doc.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
  }
+ const verbs={rename:'Rename',duplicate:'Duplicate',trash:'Move to Trash',restore:'Restore',delete:'Delete permanently'};
+ const kinds={contract:'contract',function:'function',draft:'function draft'};
+ async function manage(item,action){
+   const {id,kind,version,name}=item;
+   const description=kinds[kind]+(item.ordinal?' '+item.ordinal:'');
+   const request={id,kind,version,action};
+   const dialog=el('dialog','','community-dialog library-action'),form=el('form');
+   dialog.setAttribute('aria-labelledby','action-heading');
+   const naming=action==='rename'||action==='duplicate';
+   const title=el('h2',naming?verbs[action]+' '+description:action==='delete'?'Delete '+description+' “'+name+'” permanently?':'Move '+description+' “'+name+'” to Trash?');
+   title.id='action-heading';
+   let input;
+   if(action!=='restore'){
+     form.append(title);
+     if(naming){
+        const label=el('label',action==='rename'?'Name':'Name of copy');
+        input=el('input');input.maxLength=kind==='contract'?120:100;input.required=true;
+        input.value=name;
+        if(action==='duplicate'){
+          const taken=new Set(items.map(x=>x.title.toLowerCase()));
+          let n=1;
+          do{
+            const suffix=n===1?'':' ('+n+')';
+            input.value=('Copy of '+name).slice(0,input.maxLength-suffix.length)+suffix;
+            n++;
+          }while(taken.has(input.value.toLowerCase()));
+        }
+        label.append(input);form.append(label);
+        if(kind==='contract')form.append(el('p',action==='duplicate'?'The copy uses the same function versions. Tests and approvals stay with the original.':'Test and approve the renamed contract before exporting it again.'));
+        if(kind==='function')form.append(el('p','Existing contract steps keep their saved versions.'));
+        if(kind==='draft'&&item.contract)form.append(el('p','This draft stays linked to its contract.'));
+     }else{
+        form.append(el('p',action==='trash'?'You can restore this '+kinds[kind]+' from Trash.':kind==='draft'?'This saved draft will be lost. You cannot undo this.':'This removes its saved history, tests and approvals. You cannot undo this.'));
+        if(action==='delete')request.confirmation=name;
+     }
+   }
+   const error=el('p','','action-error');error.setAttribute('role','alert');
+   const controls=el('div','','form-buttons'),cancel=button('Cancel',()=>dialog.close()),submit=el('button',verbs[action],action==='delete'?'danger':'solid');
+   submit.type='submit';controls.append(cancel,submit);form.append(error,controls);dialog.append(form);
+   let busy=false;
+   async function commit(){
+     if(busy)return;
+     if(input){request.name=input.value.trim();if(!request.name){error.textContent='Enter a name.';input.focus();return}}
+     busy=true;submit.disabled=cancel.disabled=true;
+     try{
+       const result=await call('/api/catalog','POST',request);
+       const tab=section,query=$('filter').value;
+       if(dialog.open)dialog.close();
+       await refresh(tab);
+       if(section!==tab)return;
+       if(!naming){$('filter').value=query;render()}
+       const focus=$('catalog').querySelector('[data-item="'+result.id+'"] .item-name')||$(section+'-tab');
+       focus.focus();
+       $('library-feedback').textContent=action==='restore'?'Restored “'+name+'” to '+(kind==='contract'?'Contracts':'Functions')+'.':action==='trash'?'Moved “'+name+'” to Trash.':action==='delete'?'Deleted “'+name+'”.':action==='duplicate'?'Created “'+result.name+'”.':'Renamed to “'+result.name+'”.';
+     }catch(e){
+       if(dialog.open)error.textContent=e.message;else failure(e);
+     }finally{busy=false;submit.disabled=cancel.disabled=false}
+   }
+   if(action==='restore')return commit();
+   dialog.oncancel=e=>{if(busy)e.preventDefault()};
+   dialog.onclose=()=>dialog.remove();
+   form.onsubmit=e=>{e.preventDefault();commit()};
+   document.body.append(dialog);dialog.showModal();
+   if(input){input.focus();input.select()}else cancel.focus();
+ }
+ function actions(item){
+   const box=el('div','','library-actions');
+   const more=button('•••',()=>{},'library-more');
+   more.setAttribute('aria-label','Actions for '+item.name+(item.ordinal?' · '+kinds[item.kind]+' '+item.ordinal:''));
+   const pop=el('div','','library-menu');pop.popover='auto';
+   more.popoverTargetElement=pop;
+   pop.ontoggle=()=>{
+     if(!pop.matches(':popover-open'))return;
+     const r=more.getBoundingClientRect();
+     pop.style.left=Math.max(8,r.right-pop.offsetWidth)+'px';
+     pop.style.top=(r.bottom+pop.offsetHeight+10>innerHeight?r.top-pop.offsetHeight-4:r.bottom+4)+'px';
+     pop.querySelector('button').focus();
+   };
+   for(const op of section==='trash'?['delete']:['rename','duplicate','trash']){
+     pop.append(button(verbs[op],()=>{pop.hidePopover();more.focus();return manage(item,op)},['trash','delete'].includes(op)?'destructive':''));
+   }
+   if(item.deleting)box.append(el('small','Deletion incomplete'));
+   if(!item.deleting)box.append(section==='trash'?button('Restore',()=>manage(item,'restore')):button('Open',item.go,'item-open'));
+   box.append(more,pop);return box;
+ }
+ for(const node of [window,$('main-content')])for(const event of ['resize','scroll'])node.addEventListener(event,()=>document.querySelector('.library-menu:popover-open')?.hidePopover());
  function render(){
     const list=$('catalog'),query=$('filter').value.trim().toLowerCase();
     const found=items.filter(x=>x.title.toLowerCase().includes(query));
@@ -127,13 +213,16 @@
     if(!found.length){
       const box=el('div','','no-items');
       box.append(FrielDesign.sketch(0,'library'),el('h2',query?'No matching '+section:'No '+section+' yet'));
+      if(section==='trash'&&!query){box.querySelector('h2').textContent='Trash is empty';list.append(box);return}
       box.append(el('p',query?'Try a different name.':{contracts:'Create your first contract in Design Studio.',functions:'Choose New function to start in Function Builder.',documents:'Previously stored reference copies.'}[section]));
       list.append(box);return;
     }
     for(const item of found){
        const row=el('div','',item.draft?'catalog-row saved-draft':'catalog-row');
-       const what=button(item.title,item.go,'item-name');what.prepend(FrielWorkspaceShell.icon(section==='contracts'?'composition':section==='functions'?'components':'export'));
-       row.append(what,el('span',item.detail),button(section==='documents'?'Download':'Open',item.go,'item-open'));
+       row.dataset.item=item.id;
+       const what=section==='trash'?el('strong',item.title,'item-name'):button(item.title,item.go,'item-name');
+       what.prepend(FrielWorkspaceShell.icon(item.kind==='contract'?'composition':item.kind?'components':'export'));
+       row.append(what,el('span',item.detail),item.kind?actions(item):button('Download',item.go,'item-open'));
        list.append(row);
     }
  }
@@ -144,29 +233,43 @@
    $('filter').value='';$('filter').placeholder='Search '+next;
    for(const name of tabNames)$(name+'-tab').setAttribute('aria-pressed',String(next===name));
    const primary=$('create-own');
-   primary.hidden=next==='documents';
+   primary.hidden=next==='documents'||next==='trash';
    $('import-open').hidden=next!=='functions';
    primary.textContent=next==='functions'?'New function':'Create contract';
    primary.onclick=guard(()=>next==='functions'?location.assign('/blocks'):form());
    history.replaceState(null,'',next==='contracts'?'/':'/?desk='+next);
    $('catalog').replaceChildren();
-   const rows=await api(next==='contracts'?route:'/api/'+next);
+   $('library-feedback').textContent='';
+   items=[];
+   const rows=await api(next==='documents'?'/api/documents':'/api/catalog/'+next);
    if(generation!==serial)return;
-   items=rows.map(x=>next==='contracts'?{title:x.name,detail:x.purpose===x.name?'':x.purpose,go:()=>location.assign(link(x.packageId))}
-      :next==='functions'?{title:x.name||x.step?.name||'Untitled function',detail:x.purpose&&x.purpose!==x.name?x.purpose:'',go:async()=>{
-        const visual=await VisualStudio.getFunction(x.id);
-        location.assign(visual.document?'/blocks?function='+x.id:'/functions#'+x.id)
-      }}
-      :{title:x.name,detail:Math.ceil(x.size/1024)+' KB',go:()=>download(x.id)});
-   if(next==='functions'){
-    const copies=await api('/api/playground-copies');
-    if(generation!==serial)return;
-    for(const entry of copies)items.push({title:entry.title,draft:true,detail:'Draft · '+new Date(entry.saved).toLocaleString(),go:()=>{
-      const target=entry.contract?VisualStudio.editor(entry.contract,entry.occurrence):'/blocks';
-      location.assign(target+(target.includes('?')?'&':'?')+'draft='+encodeURIComponent(entry.id))
-    }})
+   items=rows.map(x=>{
+     const draft=x.kind==='draft';
+     const detail=next==='trash'?kinds[x.kind]:draft?'Draft · '+new Date(x.saved).toLocaleString():x.purpose||'';
+     return {...x,title:x.name||'Untitled function',draft,detail,go:async()=>{
+       if(next==='documents')return download(x.id);
+       if(x.kind==='contract')return location.assign(link(x.id));
+       if(draft){
+         const target=x.contract?VisualStudio.editor(x.contract,x.occurrence):'/blocks';
+         return location.assign(target+(target.includes('?')?'&':'?')+'draft='+encodeURIComponent(x.id));
+       }
+       const visual=await VisualStudio.getFunction(x.id);
+       location.assign(visual.document?'/blocks?function='+x.id:'/functions#'+x.id);
+     }};
+   });
+   items.sort((a,b)=>a.title.localeCompare(b.title,undefined,{numeric:true}));
+   const groups=new Map();
+   for(const item of items){
+     const key=item.title.toLowerCase();
+     if(!groups.has(key))groups.set(key,[]);
+     groups.get(key).push(item);
    }
-   items.sort((a,b)=>a.title.localeCompare(b.title,undefined,{numeric:true}));render();
+   for(const group of groups.values())if(group.length>1)group.forEach((item,index)=>{
+     if(!item.kind)return;
+     item.ordinal=(index+1)+' of '+group.length;
+     item.detail=[kinds[item.kind]+' '+item.ordinal,item.detail].filter(x=>x&&x!==kinds[item.kind]).join(' · ');
+   });
+   render();
  }
  for(const name of tabNames)$(name+'-tab').onclick=guard(()=>refresh(name));
  $('filter').oninput=render;
@@ -178,7 +281,7 @@
        const legacy=await api('/api/documents').catch(()=>null);
        $('documents-tab').hidden=!!legacy&&!legacy.length;
        const tab=params.get('desk');
-       showView('home');await refresh(tab==='functions'||(tab==='documents'&&!$('documents-tab').hidden)?tab:'contracts');
+       showView('home');await refresh(tab==='trash'||tab==='functions'||(tab==='documents'&&!$('documents-tab').hidden)?tab:'contracts');
        return;
     }
     const desktop=await api('/api/desktop');const waiting=new Map();

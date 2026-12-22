@@ -90,6 +90,7 @@ async function loadEditor(){
   const item=await V.getFunction(ref?.functionId||libraryId);
   if(!item.document||ref&&item.reference.contentHash!==ref.contentHash)throw Error('This version has changed. Reopen it in Design Studio.');
   loaded=JSON.parse(item.document);
+  if(libraryId&&!ref&&item.libraryName)loaded.s.name=item.libraryName;
   if(!contract)for(const i of loaded.s.inputs)if(i.source)Object.assign(i,{source:undefined,sourceName:undefined,scope:undefined,stepName:undefined,origin:undefined,position:undefined,optional:undefined});
  }
  if(loaded){

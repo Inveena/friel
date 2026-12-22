@@ -130,3 +130,21 @@ body.community #studio #shared-flow-review .one-contract{padding-bottom:5px;over
  body.community #studio #shared-flow-review .shared-flow-heading{flex-wrap:wrap!important}
  body.community #studio #shared-flow-review .implicit-flow-actions{flex:1 0 100%!important}
 }
+
+/* Library actions and recovery */
+.community #library .catalog-row{grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto}
+.community .library-actions,.community #library strong.item-name{display:flex;gap:8px;align-items:center}
+.community #library .library-more{min-width:40px;letter-spacing:2px}
+.community .library-menu{position:fixed;inset:auto;margin:0;border:1px solid var(--hair);border-radius:12px;padding:6px;background:white;box-shadow:0 6px 26px #0928191c}
+.community #library .library-menu button{display:flex;justify-content:flex-start;width:100%;font-size:14px;padding:0 14px}
+.community #library .destructive,.community .action-error{color:#a22e28}
+.community .library-action .danger{background:#982d26;color:white;padding:0 16px}
+.community .library-action :is(h2,p),.community #library-feedback{overflow-wrap:anywhere}
+.community .library-action p:not(.action-error),.community #library-feedback{color:#486659;font-size:14px}
+.community #library-feedback:not(:empty){margin:14px 0}
+.community #library .library-menu button:focus-visible{outline:2px solid #23684d;outline-offset:-2px}
+@media(max-width:840px){
+ .community #library .catalog-row{grid-template-columns:minmax(0,1fr) auto;gap:4px}
+ .community #library .catalog-row span{display:block;grid-column:1;font-size:12px}
+ .community .library-actions{grid-column:2;grid-row:1 / span 2;gap:0}
+}

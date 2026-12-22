@@ -17,6 +17,8 @@ import static org.finos.cdm.author.persistence.NativeCompositionRecords.*;
 /** Community has a dedicated, loopback-only entry point and explicit application routes. */
 public final class CommunityDesktop implements AutoCloseable {
     private final Path storage, web;
+    private final LibraryActions catalog;
+    private final java.util.concurrent.locks.ReentrantReadWriteLock libraryGate=new java.util.concurrent.locks.ReentrantReadWriteLock(true);
     // One rule and its independent replay can compile together. Each has
     // its own directory, pinned definition, worker budget and cleanup proof.
     private final Semaphore preparation=new Semaphore(2);
@@ -91,6 +93,7 @@ public final class CommunityDesktop implements AutoCloseable {
         workflowFunctionAuthoring = new org.finos.cdm.author.workspace.WorkflowFunctionAuthoring(this.storage,composerWorkflows,nativeRevisions);
         scenarioReviews=new ScenarioResultReviews(storage,composerWorkflows,workflows);
         var contractExports=new ContractExports(repository,storage,composerWorkflows,workflowRune,scenarioReviews,exports,nativeRevisions);
+        catalog=new LibraryActions(storage,nativeRecords,composerWorkflows,functions,nativeRevisions,repository);
         contractTests=new ContractTests(storage,new ContractTestSchema(storage,repository,composerWorkflows,workflows,nativeRecords),composerWorkflows,workflows);
         scenarioReviews.withContractTests(contractTests);
         logicReview=new ContractLogicReview(storage,composerWorkflows,contractTests);
@@ -173,7 +176,9 @@ public final class CommunityDesktop implements AutoCloseable {
             }
             if(!path.startsWith("/api/"))throw new RuneFunctions.Failure(404,"PATH","Page unavailable.");
             if(!configurationAccess(x,write))throw new RuneFunctions.Failure(403,"ACCESS","Reopen the Community desktop.");
-            dispatch(x,method,path);
+            java.util.concurrent.locks.Lock gate=path.equals("/api/catalog")?libraryGate.writeLock():libraryGate.readLock();
+            gate.lock();
+            try { dispatch(x,method,path); } finally { gate.unlock(); }
         }catch(RuneFunctions.Failure e){functionError(x,e);}
         catch(NoSuchFileException e){error(x,404,"REF-001","That item is unavailable. Reopen the library.");}
         catch(IllegalArgumentException e){error(x,400,"INPUT","Check the information supplied.");}
@@ -293,10 +298,22 @@ public final class CommunityDesktop implements AutoCloseable {
         write(dir.resolve(id+".json"),metadata,true);
         return ref;
     }
+    private ArrayNode visible(ArrayNode rows,String key)throws Exception{
+        ArrayNode result=JSON.createArrayNode();
+        for(JsonNode row:rows)if(!catalog.hidden(row.path(key).asText()))result.add(row);
+        return result;
+    }
     private void dispatch(HttpExchange x,String method,String path)throws Exception{
         boolean get=method.equals("GET"),post=method.equals("POST");
+        if(post&&path.equals("/api/catalog")){json(x,200,catalog.change(functionBody(x)));return;}
+        if(get&&path.matches("/api/catalog/(contracts|functions|trash)")){
+            json(x,200,catalog.list(path.substring(13)));return;
+        }
+        for(String part:path.split("/"))if(part.matches("[a-f0-9-]{36}")&&catalog.hidden(part)
+                && !path.startsWith("/api/visual-functions/"))
+            throw new RuneFunctions.Failure(409,"TRASH","Restore this item from Trash first.");
         if((get||post)&&path.equals("/api/playground-copies")){
-            json(x,200,playgroundCopies(post?functionBody(x):null,null));return;
+            json(x,200,post?playgroundCopies(functionBody(x),null):visible((ArrayNode)playgroundCopies(null,null),"id"));return;
         }
         if(get&&path.matches("/api/playground-copies/[a-f0-9-]{36}")){
             json(x,200,playgroundCopies(null,path.substring(path.lastIndexOf('/')+1)));return;
@@ -313,7 +330,9 @@ public final class CommunityDesktop implements AutoCloseable {
         if(get&&path.matches("/api/visual-functions/[a-f0-9-]{36}")){
             String id=uuid(path.substring(path.lastIndexOf('/')+1));
             Path file=storage.resolve("visual-definitions").resolve(id+".json");safe(file);
-            json(x,200,Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)?read(file):object());return;
+            ObjectNode visual=Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)?read(file):object();
+            if(visual.has("document"))visual.put("libraryName",functions.state(id).at("/step/name").asText());
+            json(x,200,visual);return;
         }
         if((post&&path.equals("/api/quick-functions"))||
            (method.equals("PUT")&&path.matches("/api/quick-functions/[a-f0-9-]{36}/draft"))||
@@ -336,7 +355,7 @@ public final class CommunityDesktop implements AutoCloseable {
         }
         if(path.equals("/api/workbench/compositions")){
             if(get){
-                var rows=nativeWorkspace.list();
+                var rows=visible(nativeWorkspace.list(),"packageId");
                 for(JsonNode row:rows){
                     String saved=composerWorkflows.savedName(row.path("packageId").asText());
                     if(!saved.isBlank() && row instanceof ObjectNode item){
@@ -505,7 +524,7 @@ public final class CommunityDesktop implements AutoCloseable {
         throw new RuneFunctions.Failure(404,"NOT-FOUND","This action is unavailable.");
     }
     private JsonNode functionAction(String method,String path,JsonNode request,org.finos.cdm.author.function.RuneFunctionWorkspace functions)throws Exception {
-        if(path.equals("/api/functions")){if(method.equals("GET"))return functions.list();if(method.equals("POST"))return functions.create(request);}
+        if(path.equals("/api/functions")){if(method.equals("GET"))return visible(functions.list(),"id");if(method.equals("POST"))return functions.create(request);}
         if(path.equals("/api/functions/import")&&method.equals("POST"))return functions.importFunction(request);
         String[] parts=path.split("/");
         if(parts.length>=4){String id=parts[3];if(parts.length==4&&method.equals("GET"))return functions.state(id);
