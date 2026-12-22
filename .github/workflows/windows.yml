@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, codex/windows-build20-trial]
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,7 +42,7 @@ jobs:
       matrix:
         os: [windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - name: Preserve source bytes
         run: git config --global core.autocrlf false
@@ -85,6 +85,33 @@ jobs:
           if ($pin -cne 'hutraynyn31F+Bifme+Ps9Vq59hKuUCz7H1kDOcBs+2oGguKkWTU50bBWrtz34OUWmIwpBTWDxaRPXrIXkgvmQ==') {throw 'Browser driver pin'}
           $dest=New-Item -Type Directory "$r\node_modules\playwright-core" -Force
           tar -xzf "$r\driver.tgz" -C $dest.FullName --strip-components 1
+      - name: Test public installer recipe with a clean rebuild
+        if: matrix.os == 'windows-2025'
+        shell: pwsh
+        run: |
+          $nsis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          if (!(Test-Path $nsis)) {choco install nsis -y --no-progress}
+          (Get-Item $nsis).VersionInfo | Select-Object FileVersion,ProductVersion
+          mkdir bundle
+          Copy-Item 'C:\FrielQA\Friel Community' bundle -Recurse
+          Copy-Item windows/Notices bundle -Recurse
+          Copy-Item 'windows/Microsoft terms.txt' .
+          Copy-Item 'windows/Microsoft terms.txt' bundle
+          Copy-Item windows/SetupGuide.txt bundle/Readme.txt
+          Copy-Item windows/setup.nsi .
+          & $nsis /V2 setup.nsi
+          if ($LASTEXITCODE) {throw 'NSIS failed'}
+          Move-Item Friel-Community-0.5.4-Windows-x64-beta2.exe setup.exe
+          Get-FileHash setup.exe | Format-List
+          $hashes=@{}
+          $dir=(Resolve-Path bundle).Path
+          Get-ChildItem -Recurse -File bundle | ForEach-Object { $hashes[$_.FullName.Substring($dir.Length+1).Replace('\','/')] = (Get-FileHash -LiteralPath $_.FullName).Hash }
+          $hashes | ConvertTo-Json | Set-Content windows/beta-files.json
+      - name: Exercise installation
+        if: matrix.os == 'windows-2025'
+        shell: powershell
+        run: ./windows/acceptance.ps1
+
       - name: Exercise package as a fresh standard user
         shell: pwsh
         run: |
@@ -100,19 +127,15 @@ jobs:
             if ($proc.ExitCode -ne 0) {throw 'Package test failed'}
           } finally { Remove-LocalUser -Name $name }
 
-  setup:
-    name: Public Windows installer
-    if: github.event.repository.private == false && github.repository == 'Inveena/friel'
-    runs-on: windows-2025
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Collect verified installer and manifest
+        if: matrix.os == 'windows-2025'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          persist-credentials: false
-      - name: Fetch exact installer
-        run: |
-          curl.exe -fsSL https://github.com/Inveena/friel/releases/download/v0.5.4-windows-beta.1/Friel-Community-0.5.4-Windows-x64-beta1.exe -o setup.exe
-          if ($LASTEXITCODE -or (Get-FileHash setup.exe).Hash -ne 'ca52e511afdc7e8f8a951e41e32727a2c4e64642cdbc5b6dc30ba7f94f4098de') {throw 'Wrong installer'}
-      - name: Check consent, application inventory and launch
-        shell: powershell
-        run: ./windows/acceptance.ps1
+          name: windows-build20
+          path: |
+            setup.exe
+            windows/beta-files.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
