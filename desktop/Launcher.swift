@@ -40,6 +40,8 @@ private func verifyAssets(_ bundle: URL, _ assets: URL) throws {
         if type == .typeDirectory || file.path==index.path { continue }
         if file.lastPathComponent==".DS_Store" && type == .typeRegular {continue}
         let relative=String(file.path.dropFirst(bundle.path.count+1))
+        // Apple staples its notarisation ticket here after signing. Never follow links.
+        if relative == "Contents/CodeResources" && type == .typeRegular { continue }
         if relative == "Contents/MacOS/FrielCommunity" ||
             relative == "Contents/_CodeSignature/CodeResources" { continue }
         guard type == .typeRegular, let expected=items[relative] else {throw damaged}
@@ -122,22 +124,87 @@ private final class Session {
     deinit { finish() }
 }
 
-private final class Desktop: NSObject, NSApplicationDelegate {
-    let session: Session
-    init(_ session:Session) { self.session=session }
-    @objc func reopen() {
-        if let url=session.url,session.child.isRunning { NSWorkspace.shared.open(url) }
+import WebKit
+@MainActor private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    let session:Session
+    var window:NSWindow!
+    var web:WKWebView!
+    init(_ session:Session){ self.session=session }
+    @objc func reopen(){
+        window.deminiaturize(nil)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps:true)
     }
-    func applicationDidFinishLaunching(_ note:Notification) {
-        let main=NSMenu(), submenu=NSMenu()
-        let item=main.addItem(withTitle:"Friel Community",action:nil,keyEquivalent:"")
-        main.setSubmenu(submenu,for:item)
-        submenu.addItem(withTitle:"Open Library",action:#selector(reopen),keyEquivalent:"o").target=self
-        submenu.addItem(.separator())
-        submenu.addItem(withTitle:"Quit Friel Community",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+    func applicationDidFinishLaunching(_ note:Notification){
+        let main=NSMenu()
+        func menu(_ name:String)->NSMenu {
+            let m=NSMenu(title:name)
+            main.setSubmenu(m,for:main.addItem(withTitle:name,action:nil,keyEquivalent:""))
+            return m
+        }
+        let app=menu("Friel Community")
+        app.addItem(withTitle:"Hide Friel Community",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
+        app.addItem(withTitle:"Quit Friel Community",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        let edit=menu("Edit")
+        for (title,key,action) in [("Undo","z","undo:"),("Redo","Z","redo:"),("Cut","x","cut:"),("Copy","c","copy:"),("Paste","v","paste:"),("Select All","a","selectAll:")] {
+            edit.addItem(withTitle:title,action:NSSelectorFromString(action),keyEquivalent:key)
+        }
+        let w=menu("Window")
+        w.addItem(withTitle:"Show Friel Community",action:#selector(reopen),keyEquivalent:"o").target=self
+        w.addItem(withTitle:"Minimise",action:#selector(NSWindow.performMiniaturize(_:)),keyEquivalent:"m")
+        w.addItem(withTitle:"Close",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         NSApp.mainMenu=main
+        let c=WKWebViewConfiguration()
+        c.websiteDataStore = .nonPersistent()
+        web=WKWebView(frame:.zero,configuration:c)
+        web.navigationDelegate=self
+        web.uiDelegate=self
+        let size=NSScreen.main?.visibleFrame.size ?? NSSize(width:1280,height:800)
+        window=NSWindow(contentRect:NSMakeRect(0,0,min(1400,size.width*0.94),min(900,size.height*0.9)),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
+        window.title="Friel Community"
+        window.isReleasedWhenClosed=false
+        window.contentMinSize=NSSize(width:640,height:440)
+        window.contentView=web
+        window.center()
+        window.setFrameAutosaveName("Friel Community")
         session.child.terminationHandler={ _ in DispatchQueue.main.async { NSApp.terminate(nil) } }
+        web.load(URLRequest(url:session.url!))
         reopen()
+    }
+    func webView(_ v:WKWebView,decidePolicyFor a:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){
+        guard let u=a.request.url,let base=session.url else {decisionHandler(.cancel);return}
+        let local=u.scheme==base.scheme && u.host==base.host && u.port==base.port
+        let blob=u.absoluteString.hasPrefix("blob:http://127.0.0.1:"+String(base.port!)+"/")
+        if a.shouldPerformDownload && (local || blob) { decisionHandler(.download);return }
+        if local && a.targetFrame==nil {decisionHandler(.cancel);v.load(a.request);return}
+        decisionHandler(local || u.absoluteString=="about:blank" ? .allow : .cancel)
+    }
+    func webView(_ v:WKWebView,navigationAction:WKNavigationAction,didBecome download:WKDownload){download.delegate=self}
+    func download(_ d:WKDownload,decideDestinationUsing response:URLResponse,suggestedFilename:String,completionHandler:@escaping(URL?)->Void){
+        let p=NSSavePanel()
+        p.nameFieldStringValue=(suggestedFilename as NSString).lastPathComponent
+        p.beginSheetModal(for:window){r in completionHandler(r == .OK ? p.url:nil)}
+    }
+    func webView(_ v:WKWebView,runOpenPanelWith p:WKOpenPanelParameters,initiatedByFrame:WKFrameInfo,completionHandler:@escaping([URL]?)->Void){
+        let panel=NSOpenPanel()
+        panel.allowsMultipleSelection=p.allowsMultipleSelection
+        panel.beginSheetModal(for:window){r in completionHandler(r == .OK ? panel.urls:nil)}
+    }
+    func dialog(_ s:String,_ cancel:Bool)->NSAlert{
+        let a=NSAlert();a.messageText=s;a.addButton(withTitle:"OK")
+        if cancel {a.addButton(withTitle:"Cancel")}
+        return a
+    }
+    func webView(_ v:WKWebView,runJavaScriptAlertPanelWithMessage s:String,initiatedByFrame:WKFrameInfo,completionHandler:@escaping()->Void){
+        dialog(s,false).beginSheetModal(for:window){_ in completionHandler()}
+    }
+    func webView(_ v:WKWebView,runJavaScriptConfirmPanelWithMessage s:String,initiatedByFrame:WKFrameInfo,completionHandler:@escaping(Bool)->Void){
+        dialog(s,true).beginSheetModal(for:window){r in completionHandler(r == .alertFirstButtonReturn)}
+    }
+    func webView(_ v:WKWebView,runJavaScriptTextInputPanelWithPrompt s:String,defaultText:String?,initiatedByFrame:WKFrameInfo,completionHandler:@escaping(String?)->Void){
+        let a=dialog(s,true),t=NSTextField(frame:NSMakeRect(0,0,330,26))
+        t.stringValue=defaultText ?? "";a.accessoryView=t;a.window.initialFirstResponder=t
+        a.beginSheetModal(for:window){r in completionHandler(r == .alertFirstButtonReturn ? t.stringValue:nil)}
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool { reopen();return true }
     func applicationWillTerminate(_ note:Notification) { session.child.terminationHandler=nil;session.finish() }
@@ -153,7 +220,7 @@ do {
         _=readLine()
         session.finish()
     } else {
-        let app=NSApplication.shared, delegate=Desktop(session)
+        let app=NSApplication.shared, delegate=MainActor.assumeIsolated { Desktop(session) }
         app.setActivationPolicy(.regular)
         app.delegate=delegate
         withExtendedLifetime(delegate){ app.run() }

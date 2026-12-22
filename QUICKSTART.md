@@ -1,6 +1,6 @@
 # Your first calculation
 
-Open the [Windows beta](windows/README.md) or your [Mac source build](README.md#build-from-a-fresh-checkout). Keep Friel and its browser tab open. Use fictional data only.
+Open the [Windows beta](windows/README.md) or the [Mac beta](MAC.md). Keep Friel running. On Windows, keep the browser tab open too. Use fictional data only.
 
 ## A service fee
 

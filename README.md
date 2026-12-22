@@ -9,10 +9,10 @@
 | Platform | How to start |
 | --- | --- |
 | **Windows 11 · Intel or AMD x64** | [Download the public beta](https://github.com/Inveena/friel/releases/tag/v0.5.4-windows-beta.1) · [Installation and removal](windows/README.md) |
-| **Mac · Apple silicon** | [Build the source preview](#build-from-a-fresh-checkout). A Mac installer is not available yet. |
+| **Mac · Apple silicon · macOS 27.2+** | [Download the public beta](https://github.com/Inveena/friel/releases/tag/v0.5.4-macos-beta.1) · [Installation and removal](MAC.md) |
 | **Any browser** | [See the worked example](guide/README.md) without installing anything. |
 
-> **Use fictional data only.** The Windows beta is unsigned. Stop if you see a security warning and keep your protections enabled. Read the [code signing policy](#code-signing-policy).
+> **Use fictional data only.** The Mac beta is signed and notarised. The Windows beta is unsigned. Stop if you see a security warning and keep your protections enabled. Read the [code signing policy](#code-signing-policy).
 
 ## When does a shortfall trigger a payment?
 
@@ -47,11 +47,11 @@ Friel independently compiles and runs the generated Rune code with your test inp
 
 ## Privacy and offline use
 
-Your work stays on your computer. The desktop app opens in your browser and works offline once installed. You do not need an AI account or API key. Quit the desktop app when finished. Closing the browser tab alone leaves the service running. [Read the security guidance](SECURITY.md).
+Your work stays on your computer. On Mac, Friel opens in its own window. On Windows, it opens in your browser. Both work offline once installed. You do not need an AI account or API key. Quit the desktop app when finished. Closing the window or browser tab alone leaves the service running. [Read the security guidance](SECURITY.md).
 
 ## Give feedback
 
-[Report a problem](https://github.com/Inveena/friel/issues/new?template=bug.md) with a short fictional example, the expected result and what happened. GitHub issues are public. For a blocked installation, tell us your Windows version and the warning text. Omit names, private paths and launch links. [Report security concerns privately](SECURITY.md).
+[Report a problem](https://github.com/Inveena/friel/issues/new?template=bug.md) with a short fictional example, the expected result and what happened. GitHub issues are public. For a blocked installation, tell us your operating system version and the warning text. Omit names, private paths and launch links. [Report security concerns privately](SECURITY.md).
 
 ## For developers
 
@@ -59,7 +59,7 @@ Your work stays on your computer. The desktop app opens in your browser and work
 
 ## Build from a fresh checkout
 
-For the Mac preview, use a new writable folder and the following tools on your PATH.
+To build the Mac app from source, use a new writable folder and the following tools on your PATH.
 
 | Requirement | Configuration used for this preview |
 | --- | --- |
@@ -86,13 +86,15 @@ python3 -B desktop/build.py --offline-cache function-kit/build/lib --out 'dist/F
 
 The checks use disposable data. They exercise both supported test profiles, save and reopen two connected steps, compare native calculations with compiled Rune and retrieve a simulated approved export. Three units should cost 24 and zero units should cost zero. The JavaScript test checks generated rules against another evaluator. It does not run Rune.
 
-Open your locally built app in Finder and follow the [first exercise](QUICKSTART.md). The app opens your default browser on a local loopback address. Leave macOS protections enabled. A locally signed build is for testing on the build machine. Keep the entire `dist` directory private.
+Open your locally built app in Finder and follow the [first exercise](QUICKSTART.md). The app opens a dedicated Mac window connected to a local service. Leave macOS protections enabled. A locally signed build is for testing on the build machine. Keep the entire `dist` directory private.
 
 ## Licence
 
 The original Friel Community code is offered under the [Apache License 2.0](LICENSE). Read [NOTICE](NOTICE) and [third-party terms](THIRD_PARTY.md) for the exceptions, including font, icon, currency and branding information. This repository contains no Java dependency binaries or bundled runtimes.
 
 ## Code signing policy
+
+The Mac beta is signed by Inveena Limited and notarised by Apple.
 
 This Windows beta is **unsigned**. We are seeking free signing for future builds. The following attribution applies only to future releases explicitly identified as signed through the programme.
 

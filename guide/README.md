@@ -2,7 +2,7 @@
 
 [Back to Friel](../README.md) · [Try a simpler calculation](../QUICKSTART.md)
 
-Follow these screenshots without installing anything. To build along, open the [Windows beta](../windows/README.md) or the [Mac source build](../README.md#build-from-a-fresh-checkout) and allow extra time. All facts are fictional.
+Follow these screenshots without installing anything. To build along, open the [Windows beta](../windows/README.md) or the [Mac beta](../MAC.md) and allow extra time. All facts are fictional.
 
 > Pay the full shortfall if it reaches USD 100. Pay nothing during a dispute.
 
