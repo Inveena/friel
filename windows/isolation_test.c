@@ -5,6 +5,11 @@ int wmain(int argc,wchar_t **args){
  if(argc<6)return 1;
  wchar_t **v=args+argc-5;
  setvbuf(stdout,NULL,_IONBF,0);
+ printf("fixture pid %lu\n",GetCurrentProcessId());
+ HANDLE manifest=CreateFileW(v[0],GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
+ if(manifest==INVALID_HANDLE_VALUE)return 7;
+ CloseHandle(manifest);
+ printf("manifest readable\n");
  ACTCTXW act={sizeof(act)};
  act.lpSource=v[0];
  HANDLE ctx=CreateActCtxW(&act);
