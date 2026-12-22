@@ -42,7 +42,7 @@ jobs:
       matrix:
         os: [windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - name: Preserve source bytes
         run: git config --global core.autocrlf false
@@ -111,8 +111,8 @@ jobs:
           persist-credentials: false
       - name: Fetch exact installer
         run: |
-          curl.exe -fsSL https://github.com/Inveena/friel/releases/download/v0.5.4-windows-beta.1/Friel-Community-0.5.4-Windows-x64-beta1.exe -o setup.exe
-          if ($LASTEXITCODE -or (Get-FileHash setup.exe).Hash -ne 'ca52e511afdc7e8f8a951e41e32727a2c4e64642cdbc5b6dc30ba7f94f4098de') {throw 'Wrong installer'}
+          curl.exe -fsSL https://github.com/Inveena/friel/releases/download/v0.5.4-windows-beta.2/Friel-Community-0.5.4-Windows-x64-beta2.exe -o setup.exe
+          if ($LASTEXITCODE -or (Get-FileHash setup.exe).Hash -ne '5299f74fa298b104ba3a5614cad94fd88c3b79c990e2e2124d8926f7eec41c23') {throw 'Wrong installer'}
       - name: Check consent, application inventory and launch
         shell: powershell
         run: ./windows/acceptance.ps1

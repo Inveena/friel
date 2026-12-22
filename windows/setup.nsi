@@ -1,9 +1,9 @@
 Unicode true
 RequestExecutionLevel user
 SetCompressor zlib
-Name "Friel Community 0.5.4 - Windows public beta 1"
-OutFile "Friel-Community-0.5.4-Windows-x64-beta1.exe"
-InstallDir "$LOCALAPPDATA\Friel-W02-Beta1"
+Name "Friel Community 0.5.4 - Windows public beta 2 (Build 20)"
+OutFile "Friel-Community-0.5.4-Windows-x64-beta2.exe"
+InstallDir "$LOCALAPPDATA\Friel-Build20-Beta2"
 BrandingText "Inveena Limited"
 LicenseText "Review the terms for Microsoft components. Select I Agree to install for your account." "I Agree"
 LicenseData "Microsoft terms.txt"
@@ -14,7 +14,7 @@ ShowInstDetails nevershow
 Function .onInit
   IfSilent 0 +2
   Abort
-  StrCpy $INSTDIR "$LOCALAPPDATA\Friel-W02-Beta1"
+  StrCpy $INSTDIR "$LOCALAPPDATA\Friel-Build20-Beta2"
   IfFileExists "$INSTDIR" 0 +3
   MessageBox MB_OK "This beta folder already exists. Keep or move it before installing again."
   Abort
@@ -29,5 +29,5 @@ Section
   SetOutPath "$INSTDIR"
   File /r "bundle\*"
   SetOutPath "$INSTDIR\Friel Community"
-  CreateShortcut "$SMPROGRAMS\Friel Community Beta 1.lnk" "$INSTDIR\Friel Community\Friel Community.exe"
+  CreateShortcut "$SMPROGRAMS\Friel Community Beta 2.lnk" "$INSTDIR\Friel Community\Friel Community.exe"
 SectionEnd

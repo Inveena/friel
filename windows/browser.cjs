@@ -123,6 +123,24 @@ async function main(){
    assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'),approved.approval.sourceHash);
    await d.delete();mark('Verified download '+(i+1)+' matched approved bytes')
   }
+  await p.goto(base+'/');await by('Create contract').waitFor();
+  const menu=async(name,op)=>{
+   await p.getByRole('button',{name:'Actions for '+name,exact:true}).click();
+   await q('.library-menu:popover-open').getByText(op,{exact:true}).click();
+  };
+  const submit=async()=>{await q('.library-action [type=submit]').click();await q('.library-action').waitFor({state:'detached'})};
+  for(const [tab,title] of [['Contracts','Fictional margin notice'],['Functions','Calculate shortfall'],['Functions','Bonus draft']]){
+   await click(tab);await menu(title,'Duplicate');await submit();
+   const copy='Backup '+title;
+   await menu('Copy of '+title,'Rename');await q('.library-action input').fill(copy);await submit();
+   await menu(copy,'Move to Trash');await click('Cancel');
+   await menu(copy,'Move to Trash');await submit();await click('Trash');await p.reload();
+   await by(copy).waitFor();await click('Restore');await click(tab);
+   await menu(copy,'Move to Trash');await submit();await click('Trash');
+   await menu(copy,'Delete permanently');await click('Cancel');
+   await menu(copy,'Delete permanently');await submit();await click(tab);await by(title).waitFor();
+   mark('Library actions passed for '+title);
+  }
   assert.deepEqual(errors,[]);mark('Browser acceptance passed')
  }catch(e){
   console.error('Step detail',(await q('#source pre').first().textContent({timeout:1000}).catch(()=>'' )).slice(-410));

@@ -1,6 +1,10 @@
 # Friel Community for Windows
 
-[Download Windows public beta 1](https://github.com/Inveena/friel/releases/tag/v0.5.4-windows-beta.1) · [First calculation](../QUICKSTART.md) · [Code signing policy](../README.md#code-signing-policy)
+[Download Windows public beta 2](https://github.com/Inveena/friel/releases/tag/v0.5.4-windows-beta.2) · [First calculation](../QUICKSTART.md) · [Code signing policy](../README.md#code-signing-policy)
+
+## Upgrading to Build 20
+
+Quit Beta 1 and back up your test library before opening Beta 2. The two installations use separate folders and shortcuts but share the library. Run only one at a time. Avoid opening the updated library with Beta 1 because it does not recognise Trash.
 
 ## Install and open
 
@@ -9,16 +13,20 @@ Use a standard **Windows 11 x64** account on an Intel or AMD computer. Check **S
 1. Check that the [Microsoft Visual C++ v14 x64 runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) is installed. If the installer reports it missing, obtain it from Microsoft or ask your IT team. You do not need a separate installation of Visual Studio, Docker, Java or Python.
 2. On the release page, open **Assets** and download the file ending in `.exe`. The ZIP files contain source code and notices. If you previously used an engineering build, use a separate account to avoid sharing its test library.
 3. Run the installer and read the [Microsoft component terms](Microsoft%20terms.txt). Select **I Agree** only if you accept them. Cancelling exits without installing the app.
-4. Choose **Friel Community Beta 1** in Start. Leave the small Friel window open while using the browser. After installation you can work offline.
+4. Choose **Friel Community Beta 2** in Start. Leave the small Friel window open while using the browser. After installation you can work offline.
 5. [Calculate a service fee](../QUICKSTART.md) or [test a collateral threshold](../guide/README.md). Quit from the small window and reopen the app to check your saved work.
 
 If you get stuck, send the warning text, Windows version and the last step you completed to hello@inveena.com. Omit names, local paths, launch addresses and real contracts. [Report security concerns privately](../SECURITY.md).
+
+## Manage your library
+
+Under Contracts or Functions, select **•••** beside Open to rename, duplicate or move an item to Trash. Duplicates need their own approval. In Trash, choose Restore or use **••• → Delete permanently** and confirm. Friel blocks permanent deletion when other records depend on the item.
 
 ## Your files
 
 Quit Friel before backing up your test library. Enter `%LOCALAPPDATA%\Friel Community Engineering 08` in File Explorer to find it. Keep it private. The installer refuses to overwrite an existing beta folder.
 
-To uninstall, quit Friel, remove the **Friel Community Beta 1** shortcut from the Start menu folder (open `shell:programs`) and delete only `%LOCALAPPDATA%\Friel-W02-Beta1`. Your library remains on the PC.
+To uninstall, quit Friel, remove the **Friel Community Beta 2** shortcut from the Start menu folder (open `shell:programs`) and delete only `%LOCALAPPDATA%\Friel-Build20-Beta2`. Your library remains on the PC.
 
 ## Developer build
 
@@ -28,7 +36,7 @@ The [Windows workflow](../.github/workflows/windows.yml) records the pinned x64 
 python -B windows/build.py --offline-cache C:\jars --python-zip C:\inputs\python.zip --sha256 4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3 --out "C:\trial\Friel Community"
 ~~~
 
-The application directory includes its own Python and Java runtimes. The assembler checks the launcher twice. The inventory detects changes but cannot authenticate the publisher. For the beta installer recipe see the companion source archive on the [release page](https://github.com/Inveena/friel/releases/tag/v0.5.4-windows-beta.1).
+The application directory includes its own Python and Java runtimes. The assembler checks the launcher twice. The inventory detects changes but cannot authenticate the publisher. For the beta installer recipe see the companion source archive on the [release page](https://github.com/Inveena/friel/releases/tag/v0.5.4-windows-beta.2).
 
 ## Isolation and verification
 
