@@ -14,14 +14,19 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: '21'
       - name: Verify Windows worker access limits
         shell: pwsh
         run: |
-          $env:FRIEL_TEST_JDK = $env:JAVA_HOME_21_X64
+          $env:FRIEL_TEST_JDK = $env:JAVA_HOME
           $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath
           cmd /c "call `"$vs/Common7/Tools/VsDevCmd.bat`" -arch=x64 && cl /nologo /MT windows/runtime_probe.c /Fe:probe.exe && dumpbin /dependents `"$env:FRIEL_TEST_JDK/bin/server/jvm.dll`""
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:FRIEL_PROBE = (Resolve-Path probe.exe).Path
+          java -version
           python -B windows/test_guard.py
       - name: Stage locked public dependencies
         shell: pwsh
@@ -35,5 +40,5 @@ jobs:
       - name: Compile and exercise local service with no model or uploads
         shell: pwsh
         run: |
-          $env:PATH = "$env:JAVA_HOME_21_X64/bin;$env:PATH"
+          $env:PATH = "$env:JAVA_HOME/bin;$env:PATH"
           python -B windows/build.py --offline-cache "$env:RUNNER_TEMP/jars" --rehearse
