@@ -106,7 +106,7 @@ def attest(kernel, adv, proc, job, sid, stack):
     stack.callback(kernel.CloseHandle, token)
 
     def info(kind):
-        buf, used = c.create_string_buffer(4096), D()
+        buf, used = c.create_string_buffer(4 if kind in (29, 46) else 4096), D()
         check(api(adv, 'GetTokenInformation', D, P, D, P, D, P)(
             token, kind, buf, c.sizeof(buf), ref(used)))
         return buf
