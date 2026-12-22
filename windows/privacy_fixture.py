@@ -65,7 +65,9 @@ public class Probe {
         assert not (set(Path(tempfile.gettempdir()).glob('fw-*'))-before)
         print('Timeout refused receipt and scratch cleaned',file=log)
         junction=capture/'redirect'
-        subprocess.run(['C:/Windows/System32/cmd.exe','/d','/c','mklink','/J',junction,private.parent],check=True,stdout=log)
+        import _winapi
+        _winapi.CreateJunction(str(private.parent),str(junction))
+        assert junction.is_junction()
         try:
             result=launch(['-version'])
             assert result.returncode!=0 and b'Reparse point' in result.stderr and not cfg['ack'].exists(),result.stderr

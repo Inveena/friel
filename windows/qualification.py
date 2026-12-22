@@ -21,7 +21,13 @@ def main(log):
     import runpy
     checks=runpy.run_path(str(r/"privacy_fixture.py"))
     checks["service"](base,home,log)
-    checks["probe"](base,home,log)
+    probe_ok=False
+    try:
+        checks["probe"](base,home,log)
+        probe_ok=True
+    except Exception:
+        traceback.print_exc(file=log)
+        print('Privacy test failed. Continuing independent synthetic checks only.',file=log)
     cleanup=runpy.run_path(str(app/'application/p0-evidence/src/test/compiler/windows_guard.py'))['remove_scratch']
     scratch=tempfile.mkdtemp(dir=home)
     try:
@@ -43,6 +49,7 @@ def main(log):
                 run(base/'runtime/bin/java.exe','-Dfriel.python='+str(py/'python.exe'),'-Duser.home='+str(home),
                     '-cp',cp,'org.finos.cdm.author.workspace.ManualWorkflow',step,'native-connected/'+version,cwd=work)
     finally:cleanup(scratch)
+    if not probe_ok:raise AssertionError('Privacy qualification failed')
     print('Package verification passed',file=log)
 with (home/'qualification.txt').open('x',encoding='utf8',buffering=1) as log:
     try:main(log)
