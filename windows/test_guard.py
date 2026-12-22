@@ -123,6 +123,7 @@ public class Check {
             tmpjdk=self.root/'private-jdk'
             shutil.copytree(self.config['jdk'],tmpjdk)
             shutil.copyfile(os.environ['FRIEL_PROBE'],tmpjdk/'bin/java.exe')
+            shutil.copyfile(tmpjdk/'bin/server/jvm.dll',tmpjdk/'bin/flat.dll')
             self.config.update(jdk=tmpjdk,end=time.monotonic()+80)
             self.config['ack'].unlink(missing_ok=True)
             diagnostic=self.execute()

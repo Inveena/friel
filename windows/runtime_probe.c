@@ -11,11 +11,15 @@ int main(void) {
  HMODULE stub=LoadLibraryExW(file,NULL,DONT_RESOLVE_DLL_REFERENCES);
  printf("image %lu\\n",stub?0:GetLastError());
  if(stub)FreeLibrary(stub);
- const wchar_t *names[]={L"msvcp140.dll",L"vcruntime140.dll",L"vcruntime140_1.dll",L"winmm.dll",L"ws2_32.dll",L"dbghelp.dll",L"version.dll",L"jli.dll",L"powrprof.dll",L"umpdc.dll",L"psapi.dll",L"bcrypt.dll",L"advapi32.dll",L"user32.dll",L"server\\jvm.dll",file,NULL};
+ const wchar_t *names[]={L"msvcp140.dll",L"vcruntime140.dll",L"vcruntime140_1.dll",L"winmm.dll",L"ws2_32.dll",L"dbghelp.dll",L"version.dll",L"jli.dll",L"powrprof.dll",L"umpdc.dll",L"psapi.dll",L"bcrypt.dll",L"advapi32.dll",L"user32.dll",L"api-ms-win-crt-stdio-l1-1-0.dll",L"api-ms-win-crt-environment-l1-1-0.dll",L"server\\jvm.dll",file,NULL};
  for(int i=0;names[i];++i){
  HMODULE mod=LoadLibraryW(names[i]);
  DWORD err=mod?0:GetLastError();
  printf("library %ls %lu\n",names[i],err);
  }
+ HMODULE alt=LoadLibraryExW(file,NULL,LOAD_LIBRARY_SEARCH_SYSTEM32|LOAD_LIBRARY_SEARCH_APPLICATION_DIR|LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR);
+ printf("explicit path %lu\n",alt?0:GetLastError());
+ HMODULE flat=LoadLibraryW(L"flat.dll");
+ printf("flat %lu\n",flat?0:GetLastError());
  return 0;
 }

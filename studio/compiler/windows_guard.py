@@ -182,6 +182,10 @@ def supervise(cfg):
         check(api(adv, 'ConvertSidToStringSidW', D, P, P)(sid, ref(sidtext)))
         stack.callback(api(kernel, 'LocalFree', P, P), sidtext)
         base = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=root, prefix='w-')))
+        # The worker may traverse only its own disposable staging root.
+        subprocess.run([str(Path(system.value)/'icacls.exe'),str(base),'/grant:r',
+                        '*'+sidtext.value+':(X,RA)','/Q'],check=True,timeout=remaining(),
+                       stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,creationflags=0x08000000)
         args = list(cfg['args'])
         for original, short in [(source, 'c'), (jdk, 'j'), (out, 'o'), (classes, 'b')]:
             if original == out and short == 'b':
