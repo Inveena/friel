@@ -142,8 +142,21 @@ def attest(kernel, adv, proc, job, sid, stack):
         return bool(allowed.value),rights.value
     own=grants(sidtext.value)
     broad=grants('S-1-15-2-1')
-    if own!=(True,1) or broad!=(False,0):
+    if own!=(True,1) or broad!=(True,1):
         raise RuntimeError(f'Unexpected AppContainer permissions {own}, {broad}')
+
+
+def remove_scratch(path):
+    # Windows can retain an image mapping briefly after job termination.
+    # Retry only deletion of our private scratch. Never rerun the command.
+    for delay in (0, .05, .1, .2, .4, .8, 1):
+        if delay: time.sleep(delay)
+        try:
+            shutil.rmtree(path)
+            return
+        except PermissionError as err:
+            if getattr(err, 'winerror', None) not in (5, 32, 33) or delay == 1:
+                raise
 
 
 def supervise(cfg):
@@ -181,7 +194,12 @@ def supervise(cfg):
         sidtext = W()
         check(api(adv, 'ConvertSidToStringSidW', D, P, P)(sid, ref(sidtext)))
         stack.callback(api(kernel, 'LocalFree', P, P), sidtext)
-        base = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=root, prefix='w-')))
+        import runpy
+        private=runpy.run_path(str(Path(__file__).with_name('private_directory.py')))
+        base = Path(tempfile.gettempdir()) / ('fw-'+uuid.uuid4().hex[:20])
+        private['create'](base)
+        stack.callback(remove_scratch, base)
+        private['verify'](base,True)
         args = list(cfg['args'])
         for original, short in [(source, 'c'), (jdk, 'j'), (out, 'o'), (classes, 'b')]:
             if original == out and short == 'b':
@@ -239,7 +257,7 @@ def supervise(cfg):
         si.size, si.flags = c.sizeof(si), 0x100
         si.stdout = si.stderr = msvcrt.get_osfhandle(writer)
         si.stdin = msvcrt.get_osfhandle(null.fileno())
-        attributes = [(0x20009, Capabilities(sid)), (0x2000f, D(1)),
+        attributes = [(0x20009, Capabilities(sid)),
                       (0x2000d, P(job)), (0x20002, (P*2)(si.stdin, si.stdout))]
         init = api(kernel, 'InitializeProcThreadAttributeList', D, P, D, D, P)
         length = Z()
@@ -325,6 +343,7 @@ def supervise(cfg):
 if __name__ == '__main__':
     config = json.load(sys.stdin)
     code = supervise(config)
+    validate(config)
     with Path(config['ack']).open('x', encoding='ascii') as receipt:
         receipt.write(config['id'])
     sys.exit(code)

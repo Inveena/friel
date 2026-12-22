@@ -1,0 +1,16 @@
+Friel Community
+Developer preview 0.5.4
+Published by Inveena
+
+Friel Community is an independent project. References to FINOS, the Common
+Domain Model and Rune identify interoperability or sources of material.
+They do not represent sponsorship or endorsement.
+
+Currency identifiers in ContractTestSchema.java follow the FINOS Common
+Domain Model Working Group, Common Domain Model version 7.14.0,
+cdm.base.staticdata.asset.common.ISOCurrencyCodeEnum. Only the ordered
+codes are used. Source and terms are identified in THIRD_PARTY.md.
+
+Geist font software is copyright 2024 The Geist Project Authors.
+Icon credits include Lucide Icons and Contributors and Cole Bemis.
+The applicable third-party terms are supplied in LICENSES/.

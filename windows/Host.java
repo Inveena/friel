@@ -41,8 +41,18 @@ public class Host {
     static void run(Path base,Path data,boolean check) throws Exception {
         verify(base);
         Path app=base.resolve("app"),home=data.resolve("home");
-        if(!Files.exists(data,LinkOption.NOFOLLOW_LINKS)){
-            Files.createDirectory(data);
+        boolean fresh=!Files.exists(data,LinkOption.NOFOLLOW_LINKS);
+        if(File.separatorChar=='/') {
+            if(fresh)Files.createDirectory(data);
+        } else {
+            var privacy=new ProcessBuilder(app.resolve("python/python.exe").toString(),"-IBS",
+                app.resolve("application/p0-evidence/src/test/compiler/private_directory.py").toString(),data.toString());
+            privacy.environment().clear();
+            privacy.environment().put("SystemRoot",System.getenv("SystemRoot"));
+            var guard=privacy.redirectError(ProcessBuilder.Redirect.INHERIT).start();
+            if(guard.waitFor()!=0)throw new AccessDeniedException("Private library required");
+        }
+        if(fresh){
             Files.writeString(data.resolve(".community-desktop"),"Friel Windows engineering 08",StandardOpenOption.CREATE_NEW);
         }
         checkTree(data);
@@ -68,7 +78,7 @@ public class Host {
             var executable=base.resolve("runtime/bin/"+(File.separatorChar=='/'?"java":"java.exe"));
             String cp=String.join(File.pathSeparator,app+"/classes",app+"/kit.jar",work+"/toolchain/lib/*");
             var pb=new ProcessBuilder(executable.toString(),"-Djava.awt.headless=true","-Xmx760m","-Xss8m",
-                "-Dcommunity.session=true","-Dfriel.python="+python.resolve("python.exe"),"-Duser.home="+home,"-Djava.io.tmpdir="+temp,"-cp",cp,
+                "-XX:-UsePerfData","-Dcommunity.session=true","-Dfriel.python="+python.resolve("python.exe"),"-Duser.home="+home,"-Djava.io.tmpdir="+temp,"-cp",cp,
                 "org.finos.cdm.author.ui.CommunityDesktop",app+"/web").directory(work.toFile());
             var env=pb.environment();
             env.clear();
@@ -83,10 +93,11 @@ public class Host {
             var proc=pb.redirectError(ProcessBuilder.Redirect.INHERIT).start();
             try {
                 var ready=proc.inputReader().readLine();
-                if(ready==null || !ready.matches("READY http://127[.]0[.]0[.]1:[0-9]+/")) throw new IOException("No local service");
+                String suffix=File.separatorChar=='/'?"":"launch#[a-f0-9]{64}";
+                if(ready==null || !ready.matches("READY http://127[.]0[.]0[.]1:[0-9]+/"+suffix)) throw new IOException("No local service");
                 URI address=URI.create(ready.substring(6));
                 if(check){
-                    var http=(HttpURLConnection)address.toURL().openConnection(Proxy.NO_PROXY);
+                    var http=(HttpURLConnection)address.resolve(address.getPath()).toURL().openConnection(Proxy.NO_PROXY);
                     http.setInstanceFollowRedirects(false);http.setReadTimeout(10000);
                     if(http.getResponseCode()!=200) throw new IOException("Home failed");
                     http.disconnect();
@@ -107,7 +118,9 @@ public class Host {
         Path data=Path.of(System.getenv("LOCALAPPDATA")).resolve(check?"Friel-Test-"+UUID.randomUUID():"Friel Community Engineering 08");
         try { run(base,data,check); }
         catch(Exception e){
-            if(!check) JOptionPane.showMessageDialog(null,"Friel could not start or close safely. Check the package and close other copies.");
+            if(!check && e instanceof AccessDeniedException)
+                JOptionPane.showMessageDialog(null,"Friel could not confirm this library is private. Your files are unchanged. Ask your administrator to check folder permissions.");
+            else if(!check) JOptionPane.showMessageDialog(null,"Friel could not start or close safely. Check the package and close other copies.");
             throw e;
         } finally { if(check && Files.exists(data)) deleteSession(data); }
     }

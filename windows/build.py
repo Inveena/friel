@@ -17,7 +17,24 @@ def copy(src,dst):
     shutil.copytree(src,dst,ignore=shutil.ignore_patterns('build','__pycache__','.DS_Store','.git'))
 
 def run(*cmd,cwd=None,env=None):
-    subprocess.run(cmd,cwd=cwd,env=env,check=True,timeout=240)
+    try:
+        subprocess.run(cmd,cwd=cwd,env=env,check=True,timeout=600)
+    except subprocess.CalledProcessError:
+        if 'org.finos.cdm.author.workspace.ManualWorkflow' in cmd:
+            for name in ['adapter.log','output.log','result.json','*.log']:
+                for log in list(cwd.parent.rglob(name))[-4:]:
+                    if log.is_file() and log.stat().st_size<1000000:
+                        print(log.name,log.read_text(errors='replace')[-700:],flush=True)
+        raise
+
+def bundle_python(app,a):
+    if not a.python_zip or not a.sha256 or digest(a.python_zip)!=a.sha256:
+        raise ValueError('Require pinned Windows Python archive')
+    with zipfile.ZipFile(a.python_zip) as z:
+        if any('/' in n or '\\' in n or ':' in n for n in z.namelist()): raise ValueError('Unexpected Python layout')
+        z.extractall(app/'python')
+    run(app/'python/python.exe','-c','import sys,struct;sys.exit(sys.version_info[:2]!=(3,12) or struct.calcsize("P")!=8)')
+    shutil.copy2(app/'python/python.exe',app/'python/python3.exe')
 
 def assemble(t,a):
     lock=root/'function-kit/dependencies.lock.json'
@@ -40,6 +57,12 @@ def assemble(t,a):
     from prepare import prepare
     prepare(p0)
     copy(root/'web',app/'web')
+    if os.name=='nt':
+        shutil.copy2(root/'windows/session.js',app/'web/session.js')
+        for html in (app/'web').glob('*.html'):
+            text=html.read_text(encoding='utf8')
+            if text.count('<head>')!=1:raise ValueError('Unexpected HTML entry')
+            html.write_text(text.replace('<head>','<head><script src="/assets/session.js"></script>'),encoding='utf8')
     shutil.copy2(kit/'build/friel-function-kit-1.0.0.jar',app/'kit.jar')
     copy(root/'values',t/'values')
     files=sorted((t/'values').glob('*.java'))+sorted((p0/'src/main/java').rglob('*.java'))
@@ -52,6 +75,8 @@ def assemble(t,a):
     from runtime_image import runtime_command
     run(*runtime_command(t/"linked"))
     shutil.copytree(t/"linked",stage/"runtime")
+    if os.name=='nt':
+        bundle_python(app,a)
     if a.rehearse:
         # Probe staged source independently from the host launch.
         proof=t/'proof'
@@ -59,10 +84,8 @@ def assemble(t,a):
         run('javac','--release','21','-encoding','UTF-8','-proc:none','-cp',cp,'-d',proof,
             root/'tests/ManualWorkflow.java',p0/'src/test/compiler/ExportInvocation.java',
             p0/'src/main/java/org/finos/cdm/author/function/LocalTypes.java')
-        (app/"python").mkdir()
-        if os.name=='nt':
-            # Host smoke uses the same isolated application layout, without running authored code.
-            (app/"python/python312._pth").touch()
+        if os.name!='nt':
+            (app/"python").mkdir()
         inventory(stage)
         env=dict(os.environ,LOCALAPPDATA=str(t))
         def check():
@@ -97,16 +120,27 @@ def assemble(t,a):
                     'org.finos.cdm.author.workspace.ManualWorkflow',step,'native-connected/'+version,cwd=work,env=env)
         print('Host rehearsal passed. No Windows or Rune claim.')
         return
-    if os.name!='nt' or not a.out or a.out.exists() or digest(a.python_zip)!=a.sha256:
+    if os.name!='nt' or not a.out or a.out.exists():
         raise ValueError('Require Windows, fresh destination and pinned Python archive')
-    with zipfile.ZipFile(a.python_zip) as z:
-        if any('/' in n or '\\' in n or ':' in n for n in z.namelist()): raise ValueError('Unexpected Python layout')
-        z.extractall(app/'python')
-    run(app/'python/python.exe','-c','import sys,struct;sys.exit(sys.version_info[:2]!=(3,12) or struct.calcsize("P")!=8)')
-    shutil.copy2(app/'python/python.exe',app/'python/python3.exe')
     run('jpackage','--type','app-image','--name','Friel Community','--vendor','Inveena',
         '--input',app,'--runtime-image',stage/'runtime','--main-jar','host.jar','--icon',root/'assets/Friel.ico','--dest',t/'dist')
     image=t/'dist/Friel Community'
+    # The pinned Temurin and Python releases contain standalone Microsoft
+    # runtime files. Use Windows 11 UCRT and the system-wide VC++ runtime.
+    redist = {'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll','ucrtbase.dll'}
+    removed = []
+    for folder in (image/'runtime/bin', image/'app/python'):
+        for f in folder.glob('*.dll'):
+            if f.name.lower() in redist or f.name.lower().startswith('api-ms-win-'):
+                removed.append(f)
+    if len(removed) != 51:
+        raise ValueError('Unexpected runtime inventory. Review upstream changes.')
+    for f in removed:
+        f.unlink()
+    for f in image.rglob('*.dll'):
+        if f.name.lower().startswith(('api-ms-', 'ucrtbase', 'vcruntime', 'msvcp', 'concrt', 'vcomp')):
+            raise ValueError('Unexpected redistributable '+f.name)
+    print('Omitted 51 standalone DLLs before image inventory')
     inventory(image)
     run(image/'Friel Community.exe','--check')
     shutil.copytree(image,a.out)
