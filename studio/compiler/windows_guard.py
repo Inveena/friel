@@ -102,7 +102,7 @@ def attest(kernel, adv, proc, job, sid, stack):
     member = D()
     check(api(kernel, 'IsProcessInJob', D, P, P, P)(proc, job, ref(member)))
     token = P()
-    check(api(adv, 'OpenProcessToken', D, P, D, P)(proc, 8, ref(token)))
+    check(api(adv, 'OpenProcessToken', D, P, D, P)(proc, 0x0008 | 0x0002, ref(token)))
     stack.callback(kernel.CloseHandle, token)
 
     def info(kind):
