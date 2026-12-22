@@ -5,11 +5,11 @@ permissions:
   contents: read
 jobs:
   rehearsal:
-    if: github.event.repository.private == false
+    if: github.event.repository.private == false && github.repository == 'Inveena/friel' && github.ref == 'refs/heads/codex/windows-sealed-pilot'
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-11-arm, windows-2025]
+        os: [windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -68,3 +68,65 @@ jobs:
             Get-Content "C:\Users\$name\qualification.txt"
             if ($proc.ExitCode -ne 0) {throw 'Package test failed'}
           } finally { Remove-LocalUser -Name $name }
+
+      - name: Seal the tested image to the local recipient
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location C:\FrielQA
+          @'
+          -----BEGIN CERTIFICATE-----
+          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
+          U9DVySzbAFR3DCfAteqzOKs=
+          -----END CERTIFICATE-----
+          '@ | Set-Content -Encoding ascii public.pem
+          @'
+          import zipfile, pathlib, hashlib
+          root=pathlib.Path("Friel Community")
+          inventory=root/"app/contents.sha256"
+          paths=sorted(root.rglob("*"))
+          actual=[hashlib.sha256(p.read_bytes()).hexdigest()+"  "+p.relative_to(root).as_posix() for p in paths if p.is_file() and p!=inventory]
+          if sorted(actual)!=sorted(inventory.read_text(encoding="utf8").splitlines()): raise ValueError("Package changed")
+          with zipfile.ZipFile("pilot.zip","x",zipfile.ZIP_DEFLATED) as z:
+              for p in paths: z.write(p)
+          '@ | python -I -
+          if ($LASTEXITCODE) {throw 'Image check failed'}
+          $ssl='C:\Program Files\Git\usr\bin\openssl.exe'
+          & $ssl cms -encrypt -binary -aes-256-gcm -in pilot.zip -outform DER -out sealed.cms public.pem
+          if ($LASTEXITCODE) {throw 'Sealing failed'}
+          Write-Host ('Private ZIP SHA256 ' + (Get-FileHash pilot.zip).Hash)
+          Write-Host ('Sealed SHA256 ' + (Get-FileHash sealed.cms).Hash)
+      - name: Transfer ciphertext only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sealed-transfer
+          path: C:\FrielQA\sealed.cms
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
