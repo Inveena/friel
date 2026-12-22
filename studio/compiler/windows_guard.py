@@ -182,10 +182,6 @@ def supervise(cfg):
         check(api(adv, 'ConvertSidToStringSidW', D, P, P)(sid, ref(sidtext)))
         stack.callback(api(kernel, 'LocalFree', P, P), sidtext)
         base = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=root, prefix='w-')))
-        # The worker may traverse only its own disposable staging root.
-        subprocess.run([str(Path(system.value)/'icacls.exe'),str(base),'/grant:r',
-                        '*'+sidtext.value+':(X,RA)','/Q'],check=True,timeout=remaining(),
-                       stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,creationflags=0x08000000)
         args = list(cfg['args'])
         for original, short in [(source, 'c'), (jdk, 'j'), (out, 'o'), (classes, 'b')]:
             if original == out and short == 'b':
@@ -206,6 +202,15 @@ def supervise(cfg):
                                stdout=subprocess.DEVNULL, creationflags=0x08000000)
             args = [a.replace(str(original), str(staged)) for a in args]
         work, java = base/'o', base/'j/bin/java.exe'
+        # Use the actual per-job AppContainer profile for Windows activation.
+        # No other profile, inherited system environment or capability is supplied.
+        folder=W()
+        status(api(user,'GetAppContainerFolderPath',D,W,P)(sidtext,ref(folder)))
+        ole=c.WinDLL('ole32.dll',winmode=0x800)
+        stack.callback(api(ole,'CoTaskMemFree',None,P),folder)
+        local=Path(folder.value)
+        if not local.is_dir() or local.is_symlink() or local.is_junction():
+            raise RuntimeError('Unusable worker profile')
         argv = [str(java), '-XX:+UseSerialGC', '-XX:TieredStopAtLevel=1',
                 '-XX:ActiveProcessorCount=1', '-XX:-UsePerfData', '-XX:+DisableAttachMechanism',
                 '-Djava.io.tmpdir='+str(work), '-Duser.home='+str(work), '-Djava.awt.headless=true',
@@ -213,7 +218,7 @@ def supervise(cfg):
         line = c.create_unicode_buffer(subprocess.list2cmdline(argv))
         env = dict(SystemRoot=str(Path(system.value).parent), PATH=str(java.parent),
                    TMP=str(work), TEMP=str(work), USERPROFILE=str(work),
-                   LOCALAPPDATA=str(work), APPDATA=str(work), WINDIR=str(Path(system.value).parent),
+                   LOCALAPPDATA=str(local), APPDATA=str(local), WINDIR=str(Path(system.value).parent),
                    PUBLIC=str(work), ProgramData=str(work))
         block = c.create_unicode_buffer(''.join(k+'='+v+'\0' for k,v in sorted(env.items(), key=lambda x:x[0].upper()))+'\0')
         job = check(api(kernel, 'CreateJobObjectW', P, P, W)(None, None))
@@ -287,7 +292,15 @@ def supervise(cfg):
                         time.sleep(0.02)
             check_writes()
             check(api(kernel, 'GetExitCodeProcess', D, P, P)(child.process, ref(rc)))
-            if active():
+            # Kernel job accounting may settle after the last process signals.
+            # Retain all limits and never harvest a live process tree.
+            for _ in range(25):
+                if not active():
+                    break
+                remaining()
+                check_writes()
+                time.sleep(.02)
+            else:
                 raise RuntimeError('Worker left running descendants')
         finally:
             check(api(kernel, 'TerminateJobObject', D, P, D)(job, 1))
