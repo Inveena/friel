@@ -125,6 +125,22 @@ def assemble(t,a):
     run('jpackage','--type','app-image','--name','Friel Community','--vendor','Inveena',
         '--input',app,'--runtime-image',stage/'runtime','--main-jar','host.jar','--icon',root/'assets/Friel.ico','--dest',t/'dist')
     image=t/'dist/Friel Community'
+    # The pinned Temurin and Python releases contain standalone Microsoft
+    # runtime files. Use Windows 11 UCRT and the system-wide VC++ runtime.
+    redist = {'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll','ucrtbase.dll'}
+    removed = []
+    for folder in (image/'runtime/bin', image/'app/python'):
+        for f in folder.glob('*.dll'):
+            if f.name.lower() in redist or f.name.lower().startswith('api-ms-win-'):
+                removed.append(f)
+    if len(removed) != 51:
+        raise ValueError('Unexpected runtime inventory. Review upstream changes.')
+    for f in removed:
+        f.unlink()
+    for f in image.rglob('*.dll'):
+        if f.name.lower().startswith(('api-ms-', 'ucrtbase', 'vcruntime', 'msvcp', 'concrt', 'vcomp')):
+            raise ValueError('Unexpected redistributable '+f.name)
+    print('Omitted 51 standalone DLLs before image inventory')
     inventory(image)
     run(image/'Friel Community.exe','--check')
     shutil.copytree(image,a.out)
