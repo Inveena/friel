@@ -27,37 +27,7 @@ jobs:
           $env:FRIEL_TEST_NATIVE = (Resolve-Path fixture).Path
           logman start FrielReg -p Microsoft-Windows-Kernel-Registry 0xffffffffffffffff 5 -o reg.etl -f bincirc -max 96 -ets
           $reg = $LASTEXITCODE -eq 0
-          sxstrace trace -logfile:trace.etl -nostop
-          $tracing = $LASTEXITCODE -eq 0
-          python -B windows/test_guard.py -v | Tee-Object -Variable lines
-          $status = $LASTEXITCODE
-          if ($reg) {
-            logman stop FrielReg -ets
-            if (($lines -join " ") -match 'fixture pid (\d+)') {
-              $worker = [int]$Matches[1]
-              Get-WinEvent -Path ./reg.etl -Oldest -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -eq $worker } | ForEach-Object {
-                $x=[xml]$_.ToXml()
-                $fields=@{}
-                foreach ($d in $x.Event.EventData.Data) { $fields[$d.Name]=$d.InnerText }
-                if ($fields.Status -eq '3221225506') {
-                  $path = 'redacted'
-                  foreach ($item in $fields.Values) {
-                    if ($item -match '(?i)(SideBySide|CurrentControlSet|WinSock|Session Manager|Windows NT|Image File Execution Options|Classes|KnownDlls|Software|Nls|Policies|AppModel|ControlSet001|Sxs|AppCompat)[A-Za-z0-9\\. _-]*') {
-                      $path=$Matches[0]
-                    }
-                  }
-                  Write-Output "Denied $($_.TimeCreated.ToFileTimeUtc()) $path $($fields.Keys -join ',')"
-                }
-              } | Select-Object -First 40
-            }
-            Remove-Item -LiteralPath reg.etl -ErrorAction SilentlyContinue
-          }
-          if ($tracing) {
-            sxstrace stoptrace
-            sxstrace parse -logfile:trace.etl -outfile:trace.txt
-            Select-String -Path trace.txt -Pattern 'ERROR:|jvm.dll|Example.manifest|java.exe' | Select-Object -First 15
-          }
-          exit $status
+          python -B windows/test_guard.py -v
       - name: Stage locked public dependencies
         shell: pwsh
         run: |

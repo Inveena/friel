@@ -8,7 +8,7 @@ def prepare(p0):
     pins={}
     for p in sorted((p0/'authoring').glob('RuneFunctionProfile-v*.json')):
         original=p.read_bytes()
-        updated=original.replace(b'friel-macos-arm64/jdk21-sandbox-v1',b'friel-windows-x64/jdk21-appcontainer-v1')
+        updated=original.replace(b'friel-macos-arm64/jdk21-sandbox-v1',b'friel-windows-x64/jdk21-standard-trial-v1')
         if original==updated: raise ValueError(p)
         pins[hashlib.sha256(original).hexdigest()]=hashlib.sha256(updated).hexdigest()
         p.write_bytes(updated)
@@ -29,7 +29,7 @@ def prepare(p0):
         if file.endswith('.py'): compile(s,file,'exec')
         p.write_text(s,encoding='utf8',newline='\n')
     change('isolated_proof.py',[
-        ('Offline Mac','Offline Windows'),('friel-macos-arm64/jdk21-sandbox-v1','friel-windows-x64/jdk21-appcontainer-v1'),
+        ('Offline Mac','Offline Windows'),('friel-macos-arm64/jdk21-sandbox-v1','friel-windows-x64/jdk21-standard-trial-v1'),
         ("Path(sys.executable).resolve().parents[2]/'runtime'","Path(os.environ['FRIEL_RUNTIME']).resolve(strict=True)"),
         ('container_guard.py','windows_guard.py'),("+':'","+os.pathsep"),
         ('port=port,args=args','trace=bool(port),port=0,args=args'),

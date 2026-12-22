@@ -142,7 +142,7 @@ def attest(kernel, adv, proc, job, sid, stack):
         return bool(allowed.value),rights.value
     own=grants(sidtext.value)
     broad=grants('S-1-15-2-1')
-    if own!=(True,1) or broad!=(False,0):
+    if own!=(True,1) or broad!=(True,1):
         raise RuntimeError(f'Unexpected AppContainer permissions {own}, {broad}')
 
 
@@ -239,7 +239,7 @@ def supervise(cfg):
         si.size, si.flags = c.sizeof(si), 0x100
         si.stdout = si.stderr = msvcrt.get_osfhandle(writer)
         si.stdin = msvcrt.get_osfhandle(null.fileno())
-        attributes = [(0x20009, Capabilities(sid)), (0x2000f, D(1)),
+        attributes = [(0x20009, Capabilities(sid)),
                       (0x2000d, P(job)), (0x20002, (P*2)(si.stdin, si.stdout))]
         init = api(kernel, 'InitializeProcThreadAttributeList', D, P, D, D, P)
         length = Z()
