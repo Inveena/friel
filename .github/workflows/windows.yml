@@ -46,6 +46,7 @@ jobs:
           javac --release 21 -encoding UTF-8 -proc:none -cp "$app\classes;$app\kit.jar;$app\application\toolchain\lib\*" -d "$r\proof" tests/ManualWorkflow.java
           if ($LASTEXITCODE) {throw 'Fixture failed'}
           Copy-Item windows/qualification.py $r
+          Copy-Item windows/privacy_fixture.py $r
       - name: Exercise package as a fresh standard user
         shell: pwsh
         run: |

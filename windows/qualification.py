@@ -18,6 +18,10 @@ def main(log):
     print('Standard account, package-only PATH',file=log)
     run(base/'Friel Community.exe','--check')
     print('Packaged launcher passed',file=log)
+    import runpy
+    checks=runpy.run_path(str(r/"privacy_fixture.py"))
+    checks["service"](base,home,log)
+    checks["probe"](base,home,log)
     with tempfile.TemporaryDirectory(dir=home) as scratch:
         for version in ['7','9']:
             folder=Path(scratch)/version
