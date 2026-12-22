@@ -37,7 +37,7 @@ def assemble(stage,dest):
     (dest/'Contents/Info.plist').write_bytes(plistlib.dumps(dict(
         CFBundleName='Friel Community',CFBundleDisplayName='Friel Community',
         CFBundleIdentifier='local.friel.community.beta07',CFBundleExecutable='FrielCommunity',
-        CFBundleShortVersionString='0.5.4',CFBundleIconFile='Friel.icns',CFBundleVersion="18",CFBundlePackageType='APPL',
+        CFBundleShortVersionString='0.5.4',CFBundleIconFile='Friel.icns',CFBundleVersion="19",CFBundlePackageType='APPL',
         NSPrincipalClass='NSApplication',NSHighResolutionCapable=True,
         LSMinimumSystemVersion=minimum,LSMultipleInstancesProhibited=True)))
     (res/'inventory.json').write_text(json.dumps({p.relative_to(dest).as_posix():digest(p) for p in sorted(dest.rglob('*')) if p.is_file() and p != mac/"FrielCommunity"},indent=2)+'\n')

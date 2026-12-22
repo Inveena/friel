@@ -47,7 +47,7 @@ Friel independently compiles and runs the generated Rune code with your test inp
 
 ## Privacy and offline use
 
-Your work stays on your computer. The desktop app opens in your browser and works offline once installed. You do not need an AI account or API key. Quit the desktop app when finished. Closing the browser tab alone leaves the service running. [Read the security guidance](SECURITY.md).
+Your work stays on your computer. On Mac, Friel opens in its own window. On Windows, it opens in your browser. Both work offline once installed. You do not need an AI account or API key. Quit the desktop app when finished. Closing the window or browser tab alone leaves the service running. [Read the security guidance](SECURITY.md).
 
 ## Give feedback
 
@@ -86,7 +86,7 @@ python3 -B desktop/build.py --offline-cache function-kit/build/lib --out 'dist/F
 
 The checks use disposable data. They exercise both supported test profiles, save and reopen two connected steps, compare native calculations with compiled Rune and retrieve a simulated approved export. Three units should cost 24 and zero units should cost zero. The JavaScript test checks generated rules against another evaluator. It does not run Rune.
 
-Open your locally built app in Finder and follow the [first exercise](QUICKSTART.md). The app opens your default browser on a local loopback address. Leave macOS protections enabled. A locally signed build is for testing on the build machine. Keep the entire `dist` directory private.
+Open your locally built app in Finder and follow the [first exercise](QUICKSTART.md). The app opens a dedicated Mac window connected to a local service. Leave macOS protections enabled. A locally signed build is for testing on the build machine. Keep the entire `dist` directory private.
 
 ## Licence
 
