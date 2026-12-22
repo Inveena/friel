@@ -181,7 +181,9 @@ def supervise(cfg):
                 '-Xmx1100m', '-Xss8m', '--disable-@files', *args]
         line = c.create_unicode_buffer(subprocess.list2cmdline(argv))
         env = dict(SystemRoot=str(Path(system.value).parent), PATH=str(java.parent),
-                   TMP=str(work), TEMP=str(work), USERPROFILE=str(work))
+                   TMP=str(work), TEMP=str(work), USERPROFILE=str(work),
+                   LOCALAPPDATA=str(work), APPDATA=str(work), WINDIR=str(Path(system.value).parent),
+                   PUBLIC=str(work), ProgramData=str(work))
         block = c.create_unicode_buffer(''.join(k+'='+v+'\0' for k,v in sorted(env.items(), key=lambda x:x[0].upper()))+'\0')
         job = check(api(kernel, 'CreateJobObjectW', P, P, W)(None, None))
         stack.callback(close, job)
