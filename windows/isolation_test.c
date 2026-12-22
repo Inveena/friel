@@ -12,8 +12,13 @@ int wmain(int argc,wchar_t **args){
  printf("manifest readable\n");
  ACTCTXW act={sizeof(act)};
  act.lpSource=v[0];
+ FILETIME ft;
+ GetSystemTimePreciseAsFileTime(&ft);
+ printf("activation begins %llu\n",((unsigned long long)ft.dwHighDateTime<<32)|ft.dwLowDateTime);
  HANDLE ctx=CreateActCtxW(&act);
  printf("standalone manifest status %lu\n",ctx==INVALID_HANDLE_VALUE?GetLastError():0);
+ GetSystemTimePreciseAsFileTime(&ft);
+ printf("activation ends %llu\n",((unsigned long long)ft.dwHighDateTime<<32)|ft.dwLowDateTime);
  if(ctx!=INVALID_HANDLE_VALUE)ReleaseActCtx(ctx);
  printf("testing file limits\n");
  HANDLE h=CreateFileW(v[1],GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);

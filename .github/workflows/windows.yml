@@ -39,12 +39,16 @@ jobs:
                 $x=[xml]$_.ToXml()
                 $fields=@{}
                 foreach ($d in $x.Event.EventData.Data) { $fields[$d.Name]=$d.InnerText }
-                if ($fields.Status -and $fields.Status -ne '0') {
-                  $path = $fields.KeyName
-                  if ($path -notmatch '^\\REGISTRY\\MACHINE\\(SYSTEM|SOFTWARE)\\') { $path='(private)' }
-                  Write-Output "Registry event $($_.Id) status $($fields.Status) $path"
+                if ($fields.Status -eq '3221225506') {
+                  $path = 'redacted'
+                  foreach ($item in $fields.Values) {
+                    if ($item -match '(?i)(SideBySide|CurrentControlSet|WinSock|Session Manager|Windows NT|Image File Execution Options|Classes|KnownDlls|Software|Nls|Policies|AppModel|ControlSet001|Sxs|AppCompat)[A-Za-z0-9\\. _-]*') {
+                      $path=$Matches[0]
+                    }
+                  }
+                  Write-Output "Denied $($_.TimeCreated.ToFileTimeUtc()) $path $($fields.Keys -join ',')"
                 }
-              } | Select-Object -First 20
+              } | Select-Object -First 40
             }
             Remove-Item -LiteralPath reg.etl -ErrorAction SilentlyContinue
           }
