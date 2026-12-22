@@ -8,7 +8,7 @@ def prepare(p0):
     pins={}
     for p in sorted((p0/'authoring').glob('RuneFunctionProfile-v*.json')):
         original=p.read_bytes()
-        updated=original.replace(b'friel-macos-arm64/jdk21-sandbox-v1',b'friel-windows-x64/jdk21-appcontainer-v1')
+        updated=original.replace(b'friel-macos-arm64/jdk21-sandbox-v1',b'friel-windows-x64/jdk21-standard-trial-v1')
         if original==updated: raise ValueError(p)
         pins[hashlib.sha256(original).hexdigest()]=hashlib.sha256(updated).hexdigest()
         p.write_bytes(updated)
@@ -29,7 +29,7 @@ def prepare(p0):
         if file.endswith('.py'): compile(s,file,'exec')
         p.write_text(s,encoding='utf8',newline='\n')
     change('isolated_proof.py',[
-        ('Offline Mac','Offline Windows'),('friel-macos-arm64/jdk21-sandbox-v1','friel-windows-x64/jdk21-appcontainer-v1'),
+        ('Offline Mac','Offline Windows'),('friel-macos-arm64/jdk21-sandbox-v1','friel-windows-x64/jdk21-standard-trial-v1'),
         ("Path(sys.executable).resolve().parents[2]/'runtime'","Path(os.environ['FRIEL_RUNTIME']).resolve(strict=True)"),
         ('container_guard.py','windows_guard.py'),("+':'","+os.pathsep"),
         ('port=port,args=args','trace=bool(port),port=0,args=args'),
@@ -50,6 +50,18 @@ def prepare(p0):
         ('params.get("port").setValue(Integer.toString(port));',''),
         ('"bin","java"','"bin","java.exe"'),
         ('dt_socket,server=n,suspend=y,address=127.0.0.1:"+port','dt_shmem,server=n,suspend=y,address="+channel')])
+    # Windows read-only hardlinks cannot be unlinked safely. Capture a separate
+    # file per job, retaining all upstream and post-execution pin checks.
+    change('native_values_run.py', [
+        ('def capture_library(source,target,expected,root):', """def capture_library(source,target,expected,root):
+ if source.is_symlink() or source.is_junction() or not source.is_file():
+  raise ValueError('Invalid native library')
+ with source.open('rb') as src,target.open('xb') as dest:
+  shutil.copyfileobj(src,dest)
+ if target.is_symlink() or target.stat().st_nlink!=1 or sha(target)!=expected:
+  raise ValueError('Library capture changed')
+
+def unused_posix_library_store(source,target,expected,root):""")])
     # Never trust cached artifacts under Unix-only permission assumptions.
     change('compiled_cache.py',[
         ('str(p.relative_to(root))','p.relative_to(root).as_posix()'),

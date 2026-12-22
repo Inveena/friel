@@ -1,28 +1,65 @@
 # Friel Community
 
-Build contract rules by hand, test them against examples and export verified Rune code. Friel runs locally on your computer. You can record an observation, use it in a calculation and follow the result through later steps.
+**Build and test contract rules without writing code.** Record the facts, describe how the contract treats them and follow a test case through each decision. When you are satisfied with the results, you can approve and export the generated Rune code.
 
-**0.5.4 · Windows public beta · Mac source preview · Published by Inveena**
+[Try the five-minute walkthrough](guide/README.md) · [Build your first calculation](QUICKSTART.md) · [Give feedback](#give-feedback)
 
-[Download for Windows 11 x64 and read installation instructions](https://github.com/Inveena/friel/releases/tag/v0.5.4-windows-beta.1)
+## Get Friel 0.5.4
 
-The Windows installer is unsigned. Stop if you see a security warning. [Code signing policy](#code-signing-policy)
+| Platform | How to start |
+| --- | --- |
+| **Windows 11 · Intel or AMD x64** | [Download the public beta](https://github.com/Inveena/friel/releases/tag/v0.5.4-windows-beta.1) · [Installation and removal](windows/README.md) |
+| **Mac · Apple silicon** | [Build the source preview](#build-from-a-fresh-checkout). A Mac installer is not available yet. |
+| **Any browser** | [See the worked example](guide/README.md) without installing anything. |
 
-The Mac preview is available as source. Use fictional data only. No AI account, API key or private repository is required.
-
-[Five-minute walkthrough](guide/README.md) · [First calculation](QUICKSTART.md) · [Build locally](#build-from-a-fresh-checkout) · [Report a security concern](SECURITY.md)
+> **Use fictional data only.** The Windows beta is unsigned. Stop if you see a security warning and keep your protections enabled. Read the [code signing policy](#code-signing-policy).
 
 ## When does a shortfall trigger a payment?
 
-A fictional agreement requires the full shortfall once it reaches USD 100. Disputes suspend payment. In Function Builder, each branch shows what the parties would pay.
+Suppose a contract requires the full shortfall to be paid once it reaches USD 100. A dispute suspends payment. With USD 150 already posted, what happens if exposure changes by one cent?
+
+| Exposure | In dispute? | Payment | Why |
+| ---: | :---: | ---: | --- |
+| USD 249.99 | No | USD 0 | The shortfall is below the threshold. |
+| USD 250 | No | USD 100 | The entire shortfall becomes payable. |
+| USD 250 | Yes | USD 0 | The dispute takes priority. |
+
+1. **Observe** records exposure, the amount posted and whether there is a dispute.
+2. **Determine** calculates the shortfall. A second step applies the dispute and threshold rules.
+3. **Test** the three cases above. Enter your expected payment first, then compare it with the result.
 
 ![Function Builder showing the dispute exception and the USD 100 threshold](guide/Call.png)
 
-[Follow the calculation](guide/README.md) and see why one cent can change the payment by USD 100.
+<details>
+<summary>See how the shortfall is calculated and the payment is checked</summary>
+
+![Shortfall calculation with a zero floor](guide/Shortfall.png)
+
+![Test of the USD 100 payment at the threshold](guide/call-Boundary.png)
+
+</details>
+
+[Follow the example step by step](guide/README.md)
+
+## What verification means
+
+Friel independently compiles and runs the generated Rune code with your test inputs. A successful comparison shows that the two calculations agree on those cases. You still need to check the rule against the agreement and decide which other cases matter. A preview alone cannot qualify code for export.
+
+## Privacy and offline use
+
+Your work stays on your computer. The desktop app opens in your browser and works offline once installed. You do not need an AI account or API key. Quit the desktop app when finished. Closing the browser tab alone leaves the service running. [Read the security guidance](SECURITY.md).
+
+## Give feedback
+
+[Report a problem](https://github.com/Inveena/friel/issues/new?template=bug.md) with a short fictional example, the expected result and what happened. GitHub issues are public. For a blocked installation, tell us your Windows version and the warning text. Omit names, private paths and launch links. [Report security concerns privately](SECURITY.md).
+
+## For developers
+
+[Windows build and tests](windows/README.md#developer-build) · [Function Kit](function-kit/README.md) · [Contributing](CONTRIBUTING.md) · [Release checks](RELEASE.md) · [Automated checks](https://github.com/Inveena/friel/actions/workflows/windows.yml)
 
 ## Build from a fresh checkout
 
-Use a new writable folder and the following tools on your PATH.
+For the Mac preview, use a new writable folder and the following tools on your PATH.
 
 | Requirement | Configuration used for this preview |
 | --- | --- |
@@ -50,17 +87,6 @@ python3 -B desktop/build.py --offline-cache function-kit/build/lib --out 'dist/F
 The checks use disposable data. They exercise both supported test profiles, save and reopen two connected steps, compare native calculations with compiled Rune and retrieve a simulated approved export. Three units should cost 24 and zero units should cost zero. The JavaScript test checks generated rules against another evaluator. It does not run Rune.
 
 Open your locally built app in Finder and follow the [first exercise](QUICKSTART.md). The app opens your default browser on a local loopback address. Leave macOS protections enabled. A locally signed build is for testing on the build machine. Keep the entire `dist` directory private.
-
-## What verification means
-
-Friel runs the rule and independently compiles and runs the generated Rune. Check the verification status before relying on a displayed result. Matching executions show agreement on the cases tested. They cannot tell you whether you chose the right contractual interpretation or covered all relevant facts. Verify those separately against independent expectations.
-
-## Project guide
-
-- [Function Kit](function-kit/README.md) includes a command-line interface, Java API and a smaller single-function editor.
-- [Contributing and testing](CONTRIBUTING.md) explains how to reproduce an issue with fictional data.
-- [Security](SECURITY.md) covers private reporting and local data handling.
-- [Release checks](RELEASE.md) distinguish source releases from distributing a built application.
 
 ## Licence
 

@@ -1,0 +1,12 @@
+Inveena Limited - Friel Community Windows public beta 1
+Terms for Microsoft code in the Windows components only
+
+Please read these terms before installing. They concern Microsoft code incorporated by upstream suppliers into Windows binaries, including the Microsoft Distributable Code described in the enclosed Python licence. They do not restrict the separate rights granted for Friel, Python, OpenJDK or other open-source software.
+
+You may use the Microsoft code solely as incorporated in this application on Microsoft Windows. Retain all copyright, trademark, patent and other notices. Do not remove or obscure them, circumvent technical restrictions, imply Microsoft sponsorship or use this code in malicious, deceptive or unlawful software. Comply with applicable export controls.
+
+Do not separately copy, publish, redistribute, rent, lease or transfer the Microsoft code, change its licence, or modify it. Do not reverse engineer, decompile or disassemble it, except to the extent required by applicable third-party open-source licences or permitted by mandatory law. No rights beyond those expressly granted by the applicable licensors are conveyed. Any separately obtained rights remain unaffected.
+
+The Microsoft runtime installed independently by you or your IT team is governed by its own terms. This package does not include a standalone Visual C++ Redistributable installer or app-local Microsoft runtime DLLs.
+
+By selecting I Agree you agree to these conditions for Microsoft code. If you distribute the software, require equivalent protection from recipients. Contact hello@inveena.com with questions.

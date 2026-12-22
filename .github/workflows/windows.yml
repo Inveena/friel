@@ -1,63 +1,54 @@
-name: Windows engineering checks
+name: Windows verification
 on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: windows-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  rehearsal:
-    if: github.event.repository.private == false
+  isolation:
+    name: Windows worker isolation
+    if: github.event.repository.private == false && github.repository == 'Inveena/friel'
     runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Test isolated Java and native workers
+        shell: pwsh
+        run: |
+          $env:FRIEL_TEST_JDK = $env:JAVA_HOME_21_X64
+          $env:TEMP = $env:TMP = $env:RUNNER_TEMP
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath
+          mkdir fixture/bin -Force
+          cmd /c "call `"$vs/Common7/Tools/VsDevCmd.bat`" -arch=x64 && cl /nologo /MT windows/isolation_test.c ws2_32.lib advapi32.lib /Fe:fixture/bin/java.exe"
+          if ($LASTEXITCODE) {throw 'Native isolation fixture failed to build'}
+          if (!(Test-Path "$env:FRIEL_TEST_JDK/bin/java.exe")) {throw 'Missing test runtime'}
+          $env:FRIEL_TEST_NATIVE = (Resolve-Path fixture).Path
+          python -B windows/test_guard.py -v
+          if ($LASTEXITCODE) {throw 'Worker isolation failed'}
+          node tests/conditional-rules.cjs
+  package:
+    name: Verify Rune on ${{ matrix.os }}
+    if: github.event.repository.private == false && github.repository == 'Inveena/friel'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - name: Preserve source bytes
         run: git config --global core.autocrlf false
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Verify Windows worker access limits
-        shell: pwsh
-        run: |
-          $env:FRIEL_TEST_JDK = $env:JAVA_HOME_21_X64
-          $env:TEMP = $env:RUNNER_TEMP
-          $env:TMP = $env:RUNNER_TEMP
-          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath
-          mkdir fixture/bin -Force
-          cmd /c "call `"$vs/Common7/Tools/VsDevCmd.bat`" -arch=x64 && cl /nologo /MT windows/isolation_test.c ws2_32.lib /Fe:fixture/bin/java.exe && mt -nologo -inputresource:`"$env:FRIEL_TEST_JDK/bin/server/jvm.dll`";2 -out:jvm.manifest"
-          if (Test-Path jvm.manifest) { Get-Content jvm.manifest | Select-Object -First 15 }
-          $env:FRIEL_TEST_NATIVE = (Resolve-Path fixture).Path
-          logman start FrielReg -p Microsoft-Windows-Kernel-Registry 0xffffffffffffffff 5 -o reg.etl -f bincirc -max 96 -ets
-          $reg = $LASTEXITCODE -eq 0
-          sxstrace trace -logfile:trace.etl -nostop
-          $tracing = $LASTEXITCODE -eq 0
-          python -B windows/test_guard.py -v | Tee-Object -Variable lines
-          $status = $LASTEXITCODE
-          if ($reg) {
-            logman stop FrielReg -ets
-            if (($lines -join " ") -match 'fixture pid (\d+)') {
-              $worker = [int]$Matches[1]
-              Get-WinEvent -Path ./reg.etl -Oldest -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -eq $worker } | ForEach-Object {
-                $x=[xml]$_.ToXml()
-                $fields=@{}
-                foreach ($d in $x.Event.EventData.Data) { $fields[$d.Name]=$d.InnerText }
-                if ($fields.Status -eq '3221225506') {
-                  $path = 'redacted'
-                  foreach ($item in $fields.Values) {
-                    if ($item -match '(?i)(SideBySide|CurrentControlSet|WinSock|Session Manager|Windows NT|Image File Execution Options|Classes|KnownDlls|Software|Nls|Policies|AppModel|ControlSet001|Sxs|AppCompat)[A-Za-z0-9\\. _-]*') {
-                      $path=$Matches[0]
-                    }
-                  }
-                  Write-Output "Denied $($_.TimeCreated.ToFileTimeUtc()) $path $($fields.Keys -join ',')"
-                }
-              } | Select-Object -First 40
-            }
-            Remove-Item -LiteralPath reg.etl -ErrorAction SilentlyContinue
-          }
-          if ($tracing) {
-            sxstrace stoptrace
-            sxstrace parse -logfile:trace.etl -outfile:trace.txt
-            Select-String -Path trace.txt -Pattern 'ERROR:|jvm.dll|Example.manifest|java.exe' | Select-Object -First 15
-          }
-          exit $status
       - name: Stage locked public dependencies
         shell: pwsh
         run: |
@@ -67,8 +58,61 @@ jobs:
             Invoke-WebRequest ("https://repo.maven.apache.org/maven2/" + $pin.path) -OutFile $file
             if ((Get-FileHash $file).Hash -ne $pin.sha256) { throw "Unexpected library" }
           }
-      - name: Compile and exercise local service with no model or uploads
+      - name: Build disposable app with pinned x64 runtimes
         shell: pwsh
         run: |
-          $env:PATH = "$env:JAVA_HOME_21_X64/bin;$env:PATH"
-          python -B windows/build.py --offline-cache "$env:RUNNER_TEMP/jars" --rehearse
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,OSArchitecture
+          $r = 'C:\FrielQA'
+          mkdir $r
+          Invoke-WebRequest 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip' -OutFile "$r\jdk.zip"
+          if ((Get-FileHash "$r\jdk.zip").Hash -ne 'bbebea1469996b276683c9299c227b294f85c847039c82633218186a4ad4fbf2') {throw 'JDK pin'}
+          tar -xf "$r\jdk.zip" -C $r
+          $env:JAVA_HOME = (Get-ChildItem "$r\jdk*" -Directory).FullName
+          $env:Path = "$env:JAVA_HOME\bin;$env:Path"
+          Invoke-WebRequest 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip' -OutFile "$r\py.zip"
+          $env:TEMP = $env:TMP = $r
+          python -B windows/build.py --offline-cache "$env:RUNNER_TEMP/jars" --out "$r\Friel Community" --python-zip "$r\py.zip" --sha256 4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3
+          if ($LASTEXITCODE) {throw 'Packaging failed'}
+          $app = "$r\Friel Community\app"
+          javac --release 21 -encoding UTF-8 -proc:none -cp "$app\classes;$app\kit.jar;$app\application\toolchain\lib\*" -d "$r\proof" tests/ManualWorkflow.java
+          if ($LASTEXITCODE) {throw 'Fixture failed'}
+          Copy-Item windows/qualification.py $r
+          Copy-Item windows/privacy_fixture.py $r
+          Copy-Item windows/browser.cjs,windows/standalone.cjs,windows/browser.py $r
+          Copy-Item (Get-Command node.exe).Source "$r\node.exe"
+          Invoke-WebRequest 'https://registry.npmjs.org/playwright-core/-/playwright-core-1.56.1.tgz' -OutFile "$r\driver.tgz"
+          $pin=[Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData([IO.File]::ReadAllBytes("$r\driver.tgz")))
+          if ($pin -cne 'hutraynyn31F+Bifme+Ps9Vq59hKuUCz7H1kDOcBs+2oGguKkWTU50bBWrtz34OUWmIwpBTWDxaRPXrIXkgvmQ==') {throw 'Browser driver pin'}
+          $dest=New-Item -Type Directory "$r\node_modules\playwright-core" -Force
+          tar -xzf "$r\driver.tgz" -C $dest.FullName --strip-components 1
+      - name: Exercise package as a fresh standard user
+        shell: pwsh
+        run: |
+          $r = 'C:\FrielQA'
+          $name = 'FrielTest'
+          $secret = ConvertTo-SecureString ((New-Guid).Guid+'aA4!') -AsPlainText -Force
+          $account = New-LocalUser -Name $name -Password $secret
+          try {
+            Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
+            $cred = [pscredential]::new("$env:COMPUTERNAME\$name",$secret)
+            $proc = Start-Process -FilePath "$r\Friel Community\app\python\python.exe" -ArgumentList '-IBS C:\FrielQA\qualification.py' -Credential $cred -LoadUserProfile -WorkingDirectory $r -Wait -PassThru
+            Get-Content "C:\Users\$name\qualification.txt"
+            if ($proc.ExitCode -ne 0) {throw 'Package test failed'}
+          } finally { Remove-LocalUser -Name $name }
+
+  setup:
+    name: Public Windows installer
+    if: github.event.repository.private == false && github.repository == 'Inveena/friel'
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Fetch exact installer
+        run: |
+          curl.exe -fsSL https://github.com/Inveena/friel/releases/download/v0.5.4-windows-beta.1/Friel-Community-0.5.4-Windows-x64-beta1.exe -o setup.exe
+          if ($LASTEXITCODE -or (Get-FileHash setup.exe).Hash -ne 'ca52e511afdc7e8f8a951e41e32727a2c4e64642cdbc5b6dc30ba7f94f4098de') {throw 'Wrong installer'}
+      - name: Check consent, application inventory and launch
+        shell: powershell
+        run: ./windows/acceptance.ps1

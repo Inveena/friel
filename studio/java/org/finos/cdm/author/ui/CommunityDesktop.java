@@ -21,7 +21,22 @@ public final class CommunityDesktop implements AutoCloseable {
     // its own directory, pinned definition, worker budget and cleanup proof.
     private final Semaphore preparation=new Semaphore(2);
     private final HttpServer server;
-    private final String key=UUID.randomUUID().toString();
+    private static final boolean windows=File.separatorChar!= '/';
+    private static String secret(){
+        byte[] random=new byte[32];
+        new java.security.SecureRandom().nextBytes(random);
+        return HexFormat.of().formatHex(random);
+    }
+    private final String key=secret();
+    private final String launch=secret();
+    private final long issued=System.nanoTime();
+    private final java.util.concurrent.atomic.AtomicBoolean claimed=new java.util.concurrent.atomic.AtomicBoolean();
+    private static boolean matches(Headers headers,String name,String expected){
+        var values=headers.get(name);
+        return values!=null && values.size()==1 && java.security.MessageDigest.isEqual(
+            expected.getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+            values.get(0).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+    }
     private final ExecutorService requests=new ThreadPoolExecutor(4,12,30,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(64),new ThreadPoolExecutor.CallerRunsPolicy());
     private final ExecutorService exports=Executors.newFixedThreadPool(2);
@@ -109,7 +124,7 @@ public final class CommunityDesktop implements AutoCloseable {
             if(lock==null)throw new IOException("This library is open in another window.");
             try(var desktop=new CommunityDesktop(root,dir,Path.of(args[0]))){
                 desktop.server.start();
-                System.out.println("READY http://127.0.0.1:"+desktop.server.getAddress().getPort()+"/");
+                System.out.println("READY http://127.0.0.1:"+desktop.server.getAddress().getPort()+"/"+(windows?"launch#"+desktop.launch:""));
                 System.out.flush();
                 System.in.read();
             }
@@ -131,12 +146,22 @@ public final class CommunityDesktop implements AutoCloseable {
                 throw new RuneFunctions.Failure(403,"ACCESS","Use the active local window.");
             if(!path.matches("/[a-zA-Z0-9_./-]*")||path.contains("..")||path.contains("//"))
                 throw new RuneFunctions.Failure(404,"PATH","Page unavailable.");
+            if(windows && path.equals("/launch")){
+                if(!write){
+                    String html="<!doctype html><html lang=en><title>Friel Community</title><body>Opening Friel…<script src=/assets/session.js></script></body></html>";
+                    bytes(x,200,"text/html; charset=utf-8",html.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }else if(method.equals("POST") && System.nanoTime()-issued<TimeUnit.MINUTES.toNanos(2)
+                      && matches(h,"X-Friel-Launch",launch) && claimed.compareAndSet(false,true)){
+                    bytes(x,200,"text/plain",key.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                }else error(x,403,"ACCESS","Open Friel from the desktop.");
+                return;
+            }
             if(!write && (path.equals("/")||path.equals("/functions")||path.equals("/blocks")||path.equals("/rune-workspace"))){
                 String page=path.equals("/")?"workbench":path.substring(1);
                 var q=x.getRequestURI().getRawQuery();
                 if(q!=null && q.matches(".*(?:view=decomposer|desk=owen|configure=1|view=cdm-|view=domain-).*"))
                     throw new RuneFunctions.Failure(404,"PATH","Page unavailable.");
-                headers.add("Set-Cookie","FrielCommunity"+server.getAddress().getPort()+"="+key+"; HttpOnly; SameSite=Strict; Path=/");
+                if(!windows)headers.add("Set-Cookie","FrielCommunity"+server.getAddress().getPort()+"="+key+"; HttpOnly; SameSite=Strict; Path=/");
                 bytes(x,200,"text/html; charset=utf-8",Files.readAllBytes(web.resolve(page+".html")));return;
             }
             if(!write&&path.equals("/favicon.ico")){x.sendResponseHeaders(204,-1);return;}
@@ -173,6 +198,8 @@ public final class CommunityDesktop implements AutoCloseable {
         int port=server.getAddress().getPort();
         if(!Set.of("127.0.0.1:"+port,"localhost:"+port).contains(Objects.toString(host,"")))return false;
         if((write||origin!=null)&&!("http://"+host).equals(origin))return false;
+        if(windows)return claimed.get() && matches(exchange.getRequestHeaders(),"X-Friel-Session",key)
+            && (!write||Objects.toString(exchange.getRequestHeaders().getFirst("Content-Type"),"").toLowerCase(java.util.Locale.ROOT).startsWith("application/json"));
         String cookie=Objects.toString(exchange.getRequestHeaders().getFirst("Cookie"),"");
         if(Arrays.stream(cookie.split(";")).map(String::strip).noneMatch(value->value.equals("FrielCommunity"+port+"="+key)))return false;
         return !write||Objects.toString(exchange.getRequestHeaders().getFirst("Content-Type"),"").toLowerCase(java.util.Locale.ROOT).startsWith("application/json");

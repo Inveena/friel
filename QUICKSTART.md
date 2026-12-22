@@ -1,6 +1,6 @@
-# First use on a Mac
+# Your first calculation
 
-Start with the [source build](README.md). Open your locally built Friel Community app from its own writable folder. Keep the browser tab and app open during the exercise. If macOS blocks the app, stop and report the problem. Use only fictional examples.
+Open the [Windows beta](windows/README.md) or your [Mac source build](README.md#build-from-a-fresh-checkout). Keep Friel and its browser tab open. Use fictional data only.
 
 ## A service fee
 
@@ -11,7 +11,11 @@ Start with the [source build](README.md). Open your locally built Friel Communit
 
 The calculation runs first. Friel also compiles and executes the generated Rune to check the same inputs. Comparing both with an independently predicted outcome helps catch a mistaken rule. Review the source wording yourself. Use View code to review eligible tests before approval and export.
 
-Quit Friel before copying the entire adjacent Friel Community Data folder to a private backup. Restore it beside a fresh copy of the same app in a separate folder. Reopen and check the saved work before retiring the old copy. Keep other versions and libraries separate. To uninstall, quit and move only the app to the Trash. Retain the library until you have decided how to handle the saved information.
+## Keeping your work
+
+**Windows** — Follow the [Windows storage and removal instructions](windows/README.md#your-files).
+
+**Mac** — Quit Friel before copying the entire adjacent Friel Community Data folder to a private backup. Restore it beside a fresh copy of the same app in a separate folder. Reopen and check the saved work before retiring the old copy. Keep other versions and libraries separate. To uninstall, quit and move only the app to the Trash. Retain the library until you have decided how to handle the saved information.
 
 ## Check an exception or a rate
 

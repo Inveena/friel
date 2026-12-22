@@ -25,6 +25,18 @@ class GuardTest(unittest.TestCase):
         self.config = dict(args=['-version'], end=time.monotonic()+90, parent=os.getppid(),
                            id=uuid.uuid4().hex, root=self.root, ack=self.root/'guard.done')
 
+    def test_bounded_cleanup(self):
+        from unittest.mock import patch
+        failure=PermissionError()
+        failure.winerror=32
+        with patch('time.sleep'), patch('shutil.rmtree',side_effect=[failure,None]) as delete:
+            guard['remove_scratch'](self.root)
+            self.assertEqual(delete.call_count,2)
+        with patch('time.sleep'), patch('shutil.rmtree',side_effect=failure) as delete:
+            with self.assertRaises(PermissionError):
+                guard['remove_scratch'](self.root)
+            self.assertEqual(delete.call_count,7)
+
     def test_abi_layout(self):
         self.assertEqual([ctypes.sizeof(guard[k]) for k in ('Startup','Limits','Capabilities','Process')],
                          [112,144,24,24])
@@ -127,10 +139,56 @@ public class Check {
         self.config.update(jdk=runtime, out=out,
                            classes=classes,capture=capture,
                            args=list(map(str,[source,private,source,out/'result.txt',listener.getsockname()[1]])))
-        result=self.execute()
-        if native and (self.root/"output.log").exists():print((self.root/"output.log").read_text()[:256])
+        if native:
+            shared=self.root/'shared.txt'
+            other=self.root/'other.txt'
+            for file,sid in [(shared,'S-1-15-2-1'),(other,'S-1-15-2-123-456-789-321-654-987-345')]:
+                file.write_text('fixture')
+                subprocess.run(['icacls.exe',str(file),'/grant:r','*'+sid+':R','/Q'],check=True)
+            interface=socket.socket()
+            self.addCleanup(interface.close)
+            interface.bind((socket.gethostbyname(socket.gethostname()),0))
+            interface.listen()
+            with socket.create_connection(interface.getsockname(),timeout=2):
+                interface.accept()[0].close()
+            self.config['args'].extend(map(str,[shared,other,*interface.getsockname()]))
+        scratch=Path(tempfile.gettempdir())
+        before=set(scratch.glob('fw-*'))
+        if native:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                first=pool.submit(self.execute)
+                for _ in range(400):
+                    log=self.root/'output.log'
+                    if log.exists():break
+                    if first.done():self.fail(str(first.result()))
+                    time.sleep(.05)
+                else:self.fail("First worker never reached file test")
+                [active]=set(scratch.glob('fw-*'))-before
+                target=active/'c'/source.name
+                self.assertEqual(target.read_bytes(),source.read_bytes())
+                peer=GuardTest()
+                peer.setUp()
+                self.addCleanup(peer.doCleanups)
+                peer.config.update(jdk=runtime,capture=peer.root/'captured',out=peer.root/'job-456'/'result',
+                                   classes=peer.root/'job-456'/'empty',args=['peer-check',str(target)])
+                for k in ['capture','out','classes']:peer.config[k].mkdir(parents=True)
+                second=peer.execute()
+                self.assertEqual(second.returncode,0,(second.stderr,(peer.root/'output.log').read_bytes()))
+                self.assertFalse(first.done())
+                self.assertTrue(target.is_file())
+                print("Concurrent job input denied")
+                result=first.result()
+        else:
+            result=self.execute()
+        self.assertFalse(set(scratch.glob('fw-*'))-before)
+        if native and (self.root/"output.log").exists():print((self.root/"output.log").read_text()[:512])
         self.assertEqual(result.returncode,0,(result.stderr,(self.root/'output.log').read_bytes()
                          if (self.root/'output.log').exists() else b''))
+        if native:
+            interface.settimeout(.2)
+            with self.assertRaises(TimeoutError):
+                interface.accept()
         listener.settimeout(0.2)
         with self.assertRaises(TimeoutError):
             listener.accept()
