@@ -59,22 +59,10 @@ def assemble(t,a):
         run('javac','--release','21','-encoding','UTF-8','-proc:none','-cp',cp,'-d',proof,
             root/'tests/ManualWorkflow.java',p0/'src/test/compiler/ExportInvocation.java',
             p0/'src/main/java/org/finos/cdm/author/function/LocalTypes.java')
-        for version in ['7','9']:
-            home=t/version
-            (home/'synthetic').mkdir(parents=True)
-            (home/'proof').mkdir()
-            work=home/'application'
-            copy(app/'application',work)
-            (work/'p0-evidence/target').mkdir(parents=True)
-            env=dict(os.environ,FRIEL_RUNTIME=str(stage/'runtime'),FRIEL_KIT=str(app/'kit.jar'),PYTHONDONTWRITEBYTECODE='1')
-            stages=['author','reopen','boundary']
-            if os.name=='nt':
-                run(sys.executable,'-B',work/'p0-evidence/src/test/compiler/isolated_proof.py',cwd=work,env=env)
-                stages.insert(2,'test')
-            for step in stages:
-                run('java','-Dfriel.python='+sys.executable,'-cp',str(proof)+os.pathsep+cp,
-                    'org.finos.cdm.author.workspace.ManualWorkflow',step,'native-connected/'+version,cwd=work,env=env)
         (app/"python").mkdir()
+        if os.name=='nt':
+            # Host smoke uses the same isolated application layout, without running authored code.
+            (app/"python/python312._pth").touch()
         inventory(stage)
         env=dict(os.environ,LOCALAPPDATA=str(t))
         def check():
@@ -86,6 +74,27 @@ def assemble(t,a):
         else: raise ValueError('Unexpected file accepted')
         (app/'unexpected').unlink()
         check()
+        pending=[]
+        for version in ['7','9']:
+            home=t/version
+            (home/'synthetic').mkdir(parents=True)
+            (home/'proof').mkdir()
+            work=home/'application'
+            copy(app/'application',work)
+            (work/'p0-evidence/target').mkdir(parents=True)
+            env=dict(os.environ,FRIEL_RUNTIME=str(stage/'runtime'),FRIEL_KIT=str(app/'kit.jar'),PYTHONDONTWRITEBYTECODE='1')
+            stages=['author','reopen','boundary']
+            if os.name=='nt':
+                pending.append((version,work,env))
+                stages.remove('boundary')
+            for step in stages:
+                run('java','-Dfriel.python='+sys.executable,'-cp',str(proof)+os.pathsep+cp,
+                    'org.finos.cdm.author.workspace.ManualWorkflow',step,'native-connected/'+version,cwd=work,env=env)
+        for version,work,env in pending:
+            run(sys.executable,'-B',work/'p0-evidence/src/test/compiler/isolated_proof.py',cwd=work,env=env)
+            for step in ('test','boundary'):
+                run('java','-Dfriel.python='+sys.executable,'-cp',str(proof)+os.pathsep+cp,
+                    'org.finos.cdm.author.workspace.ManualWorkflow',step,'native-connected/'+version,cwd=work,env=env)
         print('Host rehearsal passed. No Windows or Rune claim.')
         return
     if os.name!='nt' or not a.out or a.out.exists() or digest(a.python_zip)!=a.sha256:
