@@ -29,7 +29,9 @@
    const b=$(target);b.disabled=false;b.onclick=()=>location.assign(canvas+suffix);
   }
   $('workflow-test').onclick=()=>location.assign(window.FrielRelease.link(id));
-  $('workflow-rune').disabled=false;$('workflow-rune').onclick=()=>document.querySelector('h1').focus();
+  $('workflow-rune').disabled=false;
+  $('workflow-rune').onclick=()=>location.assign('/rune-workspace?draftCode=1&composition='+encodeURIComponent(id));
+  if(!d)return;
   $('select-contract').disabled=false;$('select-contract').textContent=d.name;$('select-contract').onclick=()=>location.assign(canvas);
   window.FrielWorkspaceShell.currentContract(d.name);
   const by=new Map(d.steps.map(s=>[s.occurrenceId,s]));for(const [i,key] of d.sequence.entries()){const step=by.get(key);if(!step)continue;const b=make('button','','nav-step');b.type='button';b.setAttribute('aria-label',step.name);b.append(make('span',String(i+1),'composer-nav-number'),make('span',step.name,'composer-nav-name'));b.onclick=()=>location.assign(canvas+'&workflowStep='+encodeURIComponent(key));$('step-list').append(b);}
@@ -71,7 +73,7 @@
 
  // The verified manifest maps a business step to an exact source path. The
  // basename alone collapses every generated function into the same choice.
- function packageLabels(pack,paths) {
+ function packageLabels(pack,paths,definition) {
    const functions=pack.manifest?.functions||pack.functions||[];
    const ordered=[],labels=new Map(),files=new Set(paths);
    function add(path,label) {
@@ -91,7 +93,7 @@
      const path=fn.file,step=fn.name?.trim();
      if(!path||!fn.occurrenceId||!step||functions.some(other=>other!==fn&&(other.file===path||other.occurrenceId===fn.occurrenceId)))continue;
      const duplicate=functions.some(other=>other!==fn&&other.name?.trim()===step);
-     const pos=savedDefinition?.sequence?.indexOf(fn.occurrenceId)??-1;
+     const pos=definition?.sequence?.indexOf(fn.occurrenceId)??-1;
      add(path,(pos<0?'':'Step '+(pos+1)+' · ')+step+(duplicate?' · '+unique(path):''));
    }
    for(const path of [...files].sort())add(path,unique(path));
@@ -100,6 +102,7 @@
  const release=window.FrielRelease;
  const studio=step=>'/?'+new URLSearchParams({composition:id,calculationSequence:1,view:'composition',...(step?{workflowStep:step}:{})});
  function showValue(item,unit){
+  if(item?.display)return item.display;
   if(item?.detailsAvailable)return 'View details';
   if(!item?.present)return 'No result';
   const v=item.actual;
@@ -112,89 +115,88 @@
   }
   return [unit,v].filter(t=>t!==''&&t!=null).join(' ');
  }
- async function reviewPage(mine,definition){
-  const search=new URL(location.href).searchParams;
-  const active=()=>mine===visit;
-  let draft;const [tests,library]=await Promise.all([api('/api/workbench/contract-tests/composer-workflow/'+id),
-    api('/api/workbench/testing-library/workflow/'+id)]);
-  draft=tests.find(t=>!t.testScope?.occurrenceId&&!t.submitted&&!t.batchId&&!library.some(r=>r.id===t.testId&&r.deleted)&&(!t.definitionHash||t.definitionHash===definition.contentHash));
-  if(!active())return;
-  let openOnReady=search.get('viewCode')==='1',paintId=0;
-  const setTitle=text=>{$('page-title').textContent=text;document.title='Friel · '+text;};
-  setTitle('View code');
-  $('identity').hidden=true;
-  $('workflow-rune').setAttribute('aria-current','page');
-  const refresh=release.watch(id,active,render,error=>{
-   host().setAttribute('aria-busy','false');
-   const panel=make('section','','fr-release');
-   panel.append(make('h2','Review unavailable'),make('p',error.message));
-   action(panel,'Try again',()=>start()).className='rw-primary';
-   action(panel,'Open Tests',()=>location.assign(release.link(id)));
-   host().replaceChildren(panel);notice('');
-  });
-  function render(s){
-   if(s.definitionHash!==definition.contentHash){void start();return;}
-   const rendering=++paintId;
-   const approved=s.status==='APPROVED';
-   const panel=make('section','','fr-release'),actions=make('div','','fr-release-actions');
-   const primary=(name,fn)=>{action(actions,name,fn).className='rw-primary';};
-   const move=(name,url)=>primary(name,()=>location.assign(url));
-   const row=s.cases.find(c=>c.testId===s.testId);
-   const headline=s.status==='READY'?'Review before export':s.status==='DIFFERENT'?row?.difference||'The result differs from the expectation':s.status==='UNTESTED'?'Code has yet to be checked':release.summary(s);
-   setTitle(headline);
-   $('page-title').setAttribute('role','status');
-   $('workflow-rune').onclick=()=>document.querySelector('h1').focus();
-   const canView=approved||s.status==='READY';
-   const downloadApproved=async()=>{
-    try{
-     if(await window.FrielContractExport.downloadTested(id,s.approval,'source',active))notice('Download started.',true);
-    }catch(e){await refresh();notice(e.message,true);}
-   };
-   async function readSource(){
-    if(!active()||rendering!==paintId||!canView)return;
-    const path='/api/workbench/logic-review/'+encodeURIComponent(id);
-    const evidenceHash=s.evidenceHash;
-    const data=approved?await api(path+'/rune-export'):await api(path+'/preview-rune',{
-      definitionHash:s.definitionHash,evidenceHash,batchId:''
-    });
-    if(!active()||rendering!==paintId||!panel.isConnected)return;
-    if(approved?(!s.approval?.contentHash||data.approval?.contentHash!==s.approval.contentHash||data.approval?.definitionHash!==s.definitionHash):
-       data.definitionHash!==s.definitionHash||data.evidenceHash!==evidenceHash)throw Error('The contract or evidence changed. Reopen View code.');
-    const pack=approved?data.candidate:data;
-    const files=Object.keys(pack.files||{}).filter(k=>k.endsWith('.rosetta')&&typeof pack.files[k]==='string').sort();
-    if(!files.length)throw Error('No verified Rune source is available.');
-    const wrap=make('section','','f-code'),tools=make('div','','f-code-head'),select=make('select');
-    select.setAttribute('aria-label','Source file');
-    const {ordered,labels}=packageLabels(pack,files);
-    for(const k of ordered)select.add(new Option(labels.get(k),k));
-    const locationInfo=make('details'),relative=make('code');
-    locationInfo.append(make('summary','File path'),relative);
-    if(files.includes(pack.mainFile))select.value=pack.mainFile;
-    const scroll=make('div','','f-source'),gutter=make('pre','','f-lines'),code=make('pre','','f-program');
-    scroll.tabIndex=0;gutter.setAttribute('aria-hidden','true');
-    function show(){
-     const text=pack.files[select.value];
-     relative.textContent=select.value;select.title=select.value;scroll.setAttribute('aria-label',select.value);
-     gutter.textContent=text.split(/\r?\n/).map((_,i)=>i+1).join('\n');
-     paintSource(code,text,select.value);scroll.scrollTop=0;scroll.scrollLeft=0;
-    }
-    select.onchange=show;show();
-    const foot=make('footer');
-    const goBack=async()=>{await refresh();$('page-title').focus();};
-    tools.append(select,locationInfo,make('span','Read only'));
-    if(approved)action(tools,'Export code',downloadApproved).className='rw-primary';
-    else action(tools,'Review for export',goBack).className='rw-primary';
-    foot.append(make('span',approved?'Approved for export':'Verified against the recorded tests'));
-    if(approved)action(foot,'Back to review',goBack);
-    action(foot,'View test results',()=>location.assign(release.link(id,{})));
-    scroll.append(gutter,code);wrap.append(tools,scroll,foot);
-    setTitle('Rune code');host().replaceChildren(wrap);notice('');$('page-title').focus();
+ // Read the recorded test, never the editable draft. A missing or changed
+ // report leaves the link to the full test in place.
+ async function reviewInputs(id,link,c,hash,current){
+  if(!c.reportHash||!c.runId)return;
+  const report=await api('/api/workbench/contract-tests/composer-workflow/'+id+'/'+encodeURIComponent(c.testId)+'/result');
+  if(!current()||!link.isConnected||report.sourceHash!==hash||report.testId!==c.testId||
+     report.runId!==c.runId||report.reportHash!==c.reportHash)return;
+  const fields=report.testSchema?.fields,inputs=report.inputs;
+  if(!Array.isArray(fields)||!inputs||fields.length>3)return;
+  if(!fields.length){if(!Object.keys(inputs).length)link.textContent='No inputs';return;}
+  if(Object.keys(inputs).length!==fields.length)return;
+  const parts=[];
+  for(const f of fields){
+   const v=inputs[f.id];
+   if(!f.name||!Object.hasOwn(inputs,f.id)||!['string','number','boolean'].includes(typeof v)||
+      v===''||fields.some(g=>g!==f&&g.name===f.name))return;
+   const alias=f.localTypes?.find(t=>t.id===f.contract?.type&&t.kind==='typeAlias'&&t.type==='number')?.name;
+   const unit=alias==='Percentage as fraction'?'%':/^Amount in [A-Z]{3}$/.test(alias)?alias.slice(-3):f.unit||f.contract?.unit;
+   parts.push(f.name+' '+showValue({present:true,actual:v},unit));
+  }
+  link.textContent=parts.join(' · ');
+ }
+ // Both workspaces render the same revision-bound decision and source controls.
+ function renderPanel({target,id,definition,s,active,refresh,item,tools={},draft,openCode=false}){
+   const hash=definition.contentHash;
+   if(!active())return;
+   if(s.definitionHash!==hash){
+    target.setAttribute('aria-busy','false');target.replaceChildren(make('p','The contract changed. Reopen the current version.'));
+    return
    }
-   const describe=text=>panel.append(make('p',text,'fr-note'));
-   if(s.approvalUnavailable)describe('Earlier approval retained. The current evidence or source could not be verified.');
+   const panel=make('section','','release-panel');
+   const current=()=>active()&&panel.isConnected;
+   const row=s.cases.find(c=>c.testId===s.testId);
+   const approved=s.status==='APPROVED';
+   const ready=s.status==='READY';
+   const primary=s.cases.find(c=>c.testId===s.primaryTest);
+   const pinned=new Set([s.approval?.testId,...(s.approval?.verifiedReplays||[]).map(p=>p.testId)]);
+   const failed=new Set(['DIFFERENT','FAILED_RUN','FAILED','UNAVAILABLE','INCONSISTENT','UNVERIFIED']);
+   const problems=s.cases.filter(c=>failed.has(c.status));
+   const lead=item||(problems.includes(row)&&row)||problems[0]||
+     (approved?s.cases.find(c=>c.testId===s.approval?.testId):primary)||row;
+   const intro=make('div','','release-summary'),actions=make('div','','release-actions');
+   const details=make('details','','release-details'),cases=make('div');
+   const status=make('p','','release-notice'),viewer=make('div','','release-source');
+   const label='Version '+s.revision;
+   const title=make('h2',[label,approved?'Approved for export':ready?'Ready for approval':problems.length?'Needs attention':'Draft'].join(' · '));
+   title.setAttribute('role','status');intro.append(title);
+   status.setAttribute('role','status');
+   panel.append(intro);
+   const describe=text=>intro.append(make('p',text));
+   if(!item&&lead){
+    const line=make('div','','release-example'),input=make('a',lead.name+' · View inputs');
+    input.href=release.link(id,{case:lead.testId});
+    input.title='Open '+lead.name+' for inputs and results';
+    line.append(input);
+    if(lead.wholeOutput&&lead.execution==='COMPLETED')
+     line.append(make('span','→'),make('strong',[lead.output,showValue(lead.wholeOutput,lead.unit)].filter(Boolean).join(' ')));
+    intro.append(line);
+    if(lead.expectation&&!lead.conditionEvidence&&!lead.inputError&&lead.status!=='DIFFERENT')describe('Expected '+showValue(lead.expectation,lead.unit));
+    void reviewInputs(id,input,lead,hash,current).catch(()=>{});
+   }
+   for(const c of problems){
+    const message=c.status==='FAILED_RUN'&&c.execution==='FAILED'?c.name+' failed. Review the test and retry.':
+      c.status==='DIFFERENT'&&c.expectation&&!c.conditionEvidence&&!c.inputError?
+     (c===item?'Resolve this difference before approval.':c.name+' · Expected '+showValue(c.expectation,c.unit)+'. Resolve the difference before approval.'):
+     release.summary({status:c.status,cases:[c],testId:c.testId});
+    const problem=make(c===item?'p':'a',message,'release-problem');
+    if(c!==item)problem.href=release.link(id,{case:c.testId});
+    intro.append(problem)
+   }
+   const matched=s.cases.filter(c=>c.status==='TESTED'&&(!approved||pinned.has(c.testId)));
+   const remaining=(s.authoredOutcomes||[]).filter(o=>!o.tests.length);
+   const overview=[];
+   if(matched.length)overview.push(matched.length===1&&matched[0].conditionEvidence?.matched?'Rune confirmed the expected rejection.':
+    'Rune matched '+(matched.length===1?'one test.':matched.length+' tests.'));
+   if(remaining.length)overview.push(remaining.length===1?'“'+remaining[0].label+'” remains untested.':remaining.length+' outcomes remain untested.');
+   if(overview.length)describe(overview.join(' '));
+   if(s.approvalUnavailable)describe('Earlier approval retained. Its evidence or source could not be verified.');
+   details.append(make('summary','Review details'),cases);
    const reading=s.originalReading, business=reading?.business;
    if(reading&&(business||s.reviewedSteps?.length)){
-    const review=make('details');review.append(make('summary','Governing terms and Studio changes'));
+    const review=make('div');review.append(make('h3','Governing terms and Studio changes'));
     if(business){
      review.append(make('h3','Original reading · '+business.outcome));
      for(const note of business.reviewFindings||[]){
@@ -223,109 +225,223 @@
      for(const ref of step.references||[])if(ref.quote)review.append(make('blockquote',ref.quote));
     }
     if(!business&&!s.reviewedSteps?.some(step=>step.references?.some(r=>r.quote)))
-     review.append(make('p','No governing wording is attached. Check the saved rules against the agreement.'));
-    panel.append(review);
+     review.append(make('p','No governing wording is attached.'));
+    details.append(review);
    }
-   if(search.get('definitionHash')&&search.get('definitionHash')!==s.definitionHash)
-    describe('The contract changed. You are reviewing the current version.');
-   if(s.status==='READY'){
-     describe('The generated code passed the tests. Review the results before approving it for export.');
-     primary('Approve for export',async()=>{
-      try{
-        const {testId,reportHash,proofHash}=s.cases.find(c=>c.testId===s.primaryTest);
-        await release.get(id,'approve-flow',{testId,reportHash,proofHash,definitionHash:s.definitionHash,flowBasis:s.flowBasis,evidenceHash:s.evidenceHash});
-       await refresh();
-      }catch(e){await refresh();notice(e.message,true);}
-     });
-   }else if(approved){
-    describe('Export the approved Rune code for this contract.');
-    primary('Export code',downloadApproved);
-   }else if(s.status==='UNCHECKED'){
-    describe('Set an expectation independently and rerun the test. An exploratory run cannot qualify for approval.');
-    move('New test',release.link(id,{fresh:1}));
-   }else if(s.status==='NEW'){
-    if(draft)move('Resume draft',release.link(id,{case:draft.testId,edit:1}));
-    else if(s.previous)move('Retest with previous inputs',release.link(id,{reuse:s.previous}));
-    else move('New test',release.link(id,{fresh:1}));
-   }else if(release.waiting(s.status)){
-    describe('You can leave this page while Friel checks the result.');
-   }else if(['UNTESTED','FAILED'].includes(s.status)){
-    describe(row.message||'Friel will check the code using the saved inputs and result.');
-    primary('Retry check',async()=>{await release.retry(id,s,row);await refresh();});
-   }else if(s.status==='MISSING'){
-    const anchor=(text,href)=>{const a=make('a',text);a.href=href;return a;};
-    panel.append(release.outstanding(s,make,
-      (label,example)=>anchor(label,release.link(id,{fresh:1,missing:example.id})),
-      step=>anchor('Review rule in Design Studio',studio(step))));
-    if(release.canTest(s))move('Choose test inputs',release.link(id,{fresh:1}));
-   }else if(s.status==='FLAGGED'||s.status==='INCOMPLETE'){
-    if(s.detail)describe(s.detail);
-    move('Review step',s.status==='FLAGGED'?release.link(id,{reading:s.step}):studio(s.step));
-   }else move(s.status==='DIFFERENT'?'Review difference':'View issue',release.link(id,{case:s.testId}));
-   const pinned=new Set([s.approval?.testId,...(s.approval?.verifiedReplays||[]).map(p=>p.testId)]);
    for(const c of s.cases){
     const later=approved&&!pinned.has(c.testId);
-    if(later&&!['DIFFERENT','FAILED_RUN'].includes(c.status))continue;
+    if(later&&!failed.has(c.status))continue;
     const link=make('a','','fr-evidence'),info=make('span'),result=make('span');
     link.href=release.link(id,{case:c.testId});
-    const labels={EXPLORATORY:'Ran · No expected result',UNVERIFIED:'Expectation needs review',ADMISSION:'Input rejected before execution',TESTED:'Checked with Rune',UNTESTED:'Saved result',FAILED:'Check failed',
-     DIFFERENT:'Needs review',FAILED_RUN:'Test incomplete',UNAVAILABLE:'Result unavailable',
+    const labels={EXPLORATORY:'Earlier test',UNVERIFIED:'Review this test',ADMISSION:'Input rejected before execution',TESTED:'Checked with Rune',UNTESTED:'Saved result',FAILED:'Check failed',
+     DIFFERENT:'Needs review',FAILED_RUN:c.busyBeforeDispatch?'Test did not start':'Test failed',UNAVAILABLE:'Result unavailable',
      RUNNING:'Running…',CHECKING:'Checking…',QUEUED:'Waiting to check',INCONSISTENT:'Source differs'};
     info.append(make('strong',c.name));
     if(c.busyBeforeDispatch)info.append(make('small','Other tests were running. Inputs saved. Open to run again.'));
     if(later||c.status!=='TESTED')info.append(make('small',later?'Later test · Needs review':labels[c.status]||'Needs review'));
-    if(c.status==='EXPLORATORY')result.append(make('small',(c.rune==='TESTED'?'Rune matched':release.waiting(c.rune)?'Checking Rune…':c.rune==='FAILED'?'Rune check failed':'Rune unverified')+' · No approval credit'));
-    if(c.wholeOutput)result.append(make('strong',showValue(c.wholeOutput,c.unit)));
-    if(!c.businessVerified||c.inputError||c.conditionEvidence)result.append(make('small',c.conditionEvidence?.matched?'Rejected by the expected rule':c.conditionEvidence?'Expected rule did not match':c.inputError?'Expected admission rejection':c.expectation?'Expected '+showValue(c.expectation,c.unit):'Unchecked'));
-    if(c.status==='TESTED'&&c.businessVerified&&c.ran&&c.rune==='TESTED')info.append(make('small','Matches the expected result'));
-    else if(c.status!=='EXPLORATORY')info.append(make('small',[c.inputError?'Before execution':c.ran?'Ran':'Execution unverified',
-     c.businessVerified?'Expectation matched':c.comparison==='DIFFERENT'?'Expectation differed':'Expectation unverified',
-     c.rune==='NOT_EXECUTED'?'No Rune run':c.rune==='TESTED'?'Rune matched':'Rune unverified'].join(' · ')));
-    link.append(info,result);panel.append(link);
+    if(c.wholeOutput)result.append(make('strong',[c.output,showValue(c.wholeOutput,c.unit)].filter(Boolean).join(' · ')));
+    if(c.conditionEvidence)result.append(make('small',c.conditionEvidence.matched?'Rejected by the expected rule':'Expected rule did not match'));
+    else if(c.inputError)result.append(make('small','Rejected before the calculation ran'));
+    else if(c.expectation)result.append(make('small','Expected '+showValue(c.expectation,c.unit)));
+    if(c.status==='TESTED')info.append(make('small',c.businessVerified?'Expected result matched · Rune matched':'Rune matched this result'));
+    if(c.difference)result.append(make('small',c.difference));
+    link.append(info,result);cases.append(link);
    }
-   const suite=s;
-   const needs=Object.entries(suite.obligations||{});
-   if(needs.length){
-    const coverage=release.coverage(suite);
-    if(coverage.proved.length&&!panel.querySelector('.fr-outstanding'))panel.append(release.outstanding(suite,make));
-    const evidence=make('details');
-    evidence.append(make('summary','Coverage · '+coverage.title));
-    for(const [id,label] of coverage.applicable){
-     const seen=suite.witnesses?.[id]||[];
-     const names=seen.map(test=>s.cases.find(c=>c.testId===test)?.name||'Recorded test');
-     evidence.append(make('p',label+' · '+(names.join(', ')||suite.fixedChecks?.[id]?.reason||'Missing evidence')));
+   if(cases.childElementCount>1)details.firstChild.textContent+=' · '+cases.childElementCount+' tests';
+   if(s.authoredOutcomes?.length){
+    const section=make('section');
+    section.append(make('h3','Rule outcomes'));
+    for(const outcome of s.authoredOutcomes){
+     const names=outcome.tests.map(id=>s.cases.find(c=>c.testId===id)?.name||'Recorded test');
+     section.append(make('p',outcome.label+' · '+(names.length?'Tested in '+names.join(', '):'Untested')));
     }
-    for(const test of s.cases)if(test.review?.confirmed)
-     evidence.append(make('p',[test.name,test.review.author,test.review.rationale].join(' · ')));
-    panel.append(evidence);
+    cases.append(section);
    }
-   if(s.covered?.length)describe('Outcomes tested · '+s.covered.join(', '));
-   if(s.status!=='NEW')
-    action(actions,'All tests',()=>location.assign(release.link(id))).classList.add('f-all-tests');
-   if(canView){
-    const view=action(actions,'View code',readSource);
-    $('workflow-rune').onclick=()=>{if(view.isConnected)view.click();else $('page-title').focus();};
+
+   if(remaining.length)details.append(make('p','You decide whether to test other outcomes. Untested outcomes do not prevent approval.'));
+   if(matched.length)details.append(make('p','Approval covers this saved version and the exact code checked. Verification covers only the cases tested. Check the rules against your agreement.'));
+   const path='/api/workbench/logic-review/'+encodeURIComponent(id);
+   const action=(parent,name,fn,cls='')=>{
+    const b=make('button',name,cls);b.type='button';parent.append(b);
+    b.onclick=async()=>{
+     if(!current()||b.disabled)return;
+     b.disabled=true;status.textContent='';
+     try{await fn()}catch(e){if(current())status.textContent=e.message}
+     finally{b.disabled=false}
+    };
+    return b
+   };
+   const add=(name,fn,cls)=>action(actions,name,fn,cls);
+   const go=url=>()=>location.assign(url);
+   const openTest=c=>tools.open?()=>tools.open(c.testId):go(release.link(id,{case:c.testId}));
+   const review=async()=>{
+    try{
+     const {testId,reportHash,proofHash}=primary;
+     await release.get(id,'approve-flow',{testId,reportHash,proofHash,definitionHash:hash,flowBasis:s.flowBasis,evidenceHash:s.evidenceHash});
+     if(current())await refresh()
+    }catch(e){
+     if(current())await refresh();
+     if(active()){const warning=target.querySelector('.release-notice');if(warning)warning.textContent=e.message}
+    }
+   };
+   async function readSource(forceDraft=false){
+    const checked=ready&&!forceDraft,fromApproval=approved&&!forceDraft;
+    const data=fromApproval?await api(path+'/rune-export'):checked?
+     await api(path+'/preview-rune',{definitionHash:hash,evidenceHash:s.evidenceHash,batchId:''}):
+     await api(path+'/draft-source',{definitionHash:hash});
+    if(!current())return;
+    if(fromApproval?(!s.approval?.contentHash||data.approval?.contentHash!==s.approval.contentHash||data.approval?.definitionHash!==hash):
+       data.definitionHash!==hash||checked&&data.evidenceHash!==s.evidenceHash)
+     throw Error('The contract or evidence changed. Reopen the current version.');
+    const pack=fromApproval?data.candidate:data;
+    const files=Object.keys(pack.files||{}).filter(k=>(!fromApproval&&!checked||k.endsWith('.rosetta')||k==='tools/FrielBindings.java'||((k.startsWith('java/')||k.startsWith('support/'))&&k.endsWith('.java')))&&typeof pack.files[k]==='string').sort();
+    if(!files.length)throw Error('No Rune source is available.');
+    const wrap=make('section','','f-code'),tools=make('div','','f-code-head'),select=make('select');
+    select.setAttribute('aria-label','Source file');
+    const {ordered,labels}=packageLabels(pack,files,definition);
+    for(const k of ordered)select.add(new Option(labels.get(k),k));
+    const locationInfo=make('details'),relative=make('code');
+    locationInfo.append(make('summary','File path'),relative);
+    if(files.includes(pack.mainFile))select.value=pack.mainFile;
+    const scroll=make('div','','f-source'),gutter=make('pre','','f-lines'),code=make('pre','','f-program');
+    scroll.tabIndex=0;gutter.setAttribute('aria-hidden','true');
+    function show(){
+     const text=pack.files[select.value];
+     relative.textContent=select.value;select.title=select.value;scroll.setAttribute('aria-label',select.value);
+     gutter.textContent=text.split(/\r?\n/).map((_,i)=>i+1).join('\n');
+     paintSource(code,text,select.value);scroll.scrollTop=0;scroll.scrollLeft=0;
+    }
+    select.onchange=show;show();
+    tools.append(select,locationInfo,make('span',(fromApproval?'Approved':checked?'Checked':'Draft · Unapproved')+' · '+files.length+' source file'+(files.length===1?'':'s')));
+    const declaration=pack.files[pack.mainFile]?.match(/<"Contract result: (\w+)">/);
+    const meta=make('div','','rune-summary');
+    if(pack.resultName)meta.append(make('strong','Contract result · '+pack.resultName));
+    if(pack.resultField){
+     const field=pack.files[pack.mainFile]?.split('\n').map(line=>line.trim().split(/\s+/)).find(row=>row[0]===pack.resultField&&row[2]?.startsWith('('));
+     meta.append(make('code','contractState → '+pack.resultField+(field?' · '+field[1].split('.').pop():'')))
+    }else if(declaration)meta.append(make('strong','Contract result · contractState → '+declaration[1]));
+    meta.append(make('span','Saved revision '+definition.revision+' · Rune model version 1'));
+    if(pack.mixed||files.some(k=>k.startsWith('java/')||k.startsWith('support/')))meta.append(make('p','Includes Java support files. Keep the package together and follow its instructions.'));
+    wrap.append(meta);
+    if(pack.roundingInvocation||files.includes('tools/FrielBindings.java')){
+     const note=make('details');
+     note.append(make('summary','Uses a Java helper for rounding'),make('p','Rune 10.10.0 · Java 21 · Exact half-up v1. Select FrielBindings.java above to inspect the helper. Extract the complete package and run sh build.sh to compile and check it offline.'));
+     wrap.append(note)
+    }
+    if(Object.values(pack.files).some(file=>/^typeAlias AmountIn[A-Za-z]{3}: number/m.test(file)))
+     wrap.append(make('p','This version uses numeric amounts. To generate structured amounts, reopen the function in Design Studio and apply it to a new version. Earlier connected steps may also need updating.','rw-muted'));
+
+    action(tools,files.length>1?'Copy selected file':'Copy file',async()=>{
+     await navigator.clipboard.writeText(pack.files[select.value]);status.textContent='Source copied.'
+    });
+    scroll.append(gutter,code);wrap.append(tools,scroll);
+    viewer.replaceChildren(wrap);view.textContent='Hide Rune';view.setAttribute('aria-expanded','true');
+    select.focus({preventScroll:true});viewer.scrollIntoView({block:'nearest'})
    }
-   if(canView&&!approved)panel.append(make('p','Approval covers this contract and its test results. Changes require a new check.','f-lock'));
-   panel.append(actions);host().replaceChildren(panel);host().setAttribute('aria-busy','false');notice('');
-   if(canView&&openOnReady){openOnReady=false;readSource().catch(e=>{if(active()&&rendering===paintId)notice(e.message,true);});}
-  }
+   const view=add('View Rune',async()=>{
+    if(viewer.firstChild){viewer.replaceChildren();view.textContent='View Rune';view.setAttribute('aria-expanded','false');return}
+    await readSource()
+   },'release-main');
+   view.setAttribute('aria-expanded','false');
+   if(ready&&primary){
+    const approve=add('Approve for export',review);
+    approve.setAttribute('aria-label','Approve for export · '+label);
+    approve.title='Approve '+label+' and the exact code checked'
+   }else if(approved){
+    add('Download approved package',async()=>{
+     try{await FrielContractExport.downloadTested(id,s.approval,'source',current)}
+     catch(e){if(current())await refresh();if(active()){const warning=target.querySelector('.release-notice');if(warning)warning.textContent=e.message}}
+    })
+   }else if(s.status==='NEW'||s.status==='UNCHECKED'||s.status==='MISSING'){
+    describe(s.cases.some(c=>c.conditionEvidence?.matched&&c.status==='TESTED')?
+     'Run another test that returns a result.':'To approve this version, run a whole-contract test and let Rune verify the result.');
+    if(draft)add('Resume draft',go(release.link(id,{case:draft.testId,edit:1})));
+    else if(s.previous)add('Retest with previous inputs',go(release.link(id,{reuse:s.previous})));
+    else if(!tools.list)add('New test',go(release.link(id,{fresh:1})))
+   }else if(release.waiting(s.status)){
+    if(!item||!release.waiting(item.rune))describe(release.summary(s))
+   }else if(['UNTESTED','FAILED'].includes(s.status)&&row){
+    if(row.message)describe(row.message);
+    add('Retry check',async()=>{await release.retry(id,s,row);if(current())await refresh()})
+   }else if(['FLAGGED','INCOMPLETE'].includes(s.status)){
+    describe(s.detail||release.summary(s));
+    add('Review step',go(s.status==='FLAGGED'?release.link(id,{reading:s.step}):'/?'+new URLSearchParams({composition:id,calculationSequence:1,view:'composition',workflowStep:s.step||''})))
+   }else if(!problems.length)describe(release.summary(s));
+   if(item&&tools.reuse&&item.status!=='DIFFERENT')add('Reuse inputs',tools.reuse);
+   if(item&&['DIFFERENT','FAILED_RUN','UNVERIFIED'].includes(item.status))
+    add(item.status==='FAILED_RUN'?'Review and retry':item.status==='DIFFERENT'?'Review difference':'Review expectation and retest',tools.correct);
+   else if(problems.length&&problems[0]!==item)add('Review result',openTest(problems[0]));
+   if(item?.status==='EXPLORATORY')describe('Earlier test. Run again to include it in a new review.');
+   add('Download draft',()=>FrielContractExport.downloadFile(path+'/draft-zip',{definitionHash:hash},'Friel-draft.zip',current),'release-draft');
+   if(ready||approved)action(details,'View unapproved draft',()=>readSource(true));
+   if(!item&&!tools.list)action(details,'All tests',go(release.link(id)));
+   if(details.childElementCount>2||cases.childElementCount)panel.append(details);
+   panel.append(actions,status,viewer);
+   details.open=!!target.querySelector('.release-details[open]');
+   target.replaceChildren(panel);target.setAttribute('aria-busy','false');
+   if(openCode)view.click();
+ }
+ window.FrielReview=Object.freeze({render:renderPanel});
+ if(!$('export-host'))return;
+ async function reviewPage(mine,definition){
+  const search=new URL(location.href).searchParams;
+  const active=()=>mine===visit;
+  let initial=search.get('viewCode')==='1';
+  const [tests,library]=await Promise.all([api('/api/workbench/contract-tests/composer-workflow/'+id),api('/api/workbench/testing-library/workflow/'+id)]).catch(()=>[[],[]]);
+  if(!active())return;
+  const draft=tests.find(t=>!t.testScope?.occurrenceId&&!t.submitted&&!t.batchId&&!library.some(r=>r.id===t.testId&&r.deleted)&&(!t.definitionHash||t.definitionHash===definition.contentHash));
+  $('page-title').textContent='Generate code';document.title='Friel · Generate code';$('identity').hidden=true;
+  const refresh=release.watch(id,active,s=>{
+   renderPanel({target:host(),id,definition,s,active,refresh,draft,openCode:initial});
+   initial=false;notice('')
+  },error=>{
+   renderPanel({target:host(),id,definition,active,refresh,s:{status:'UNAVAILABLE',cases:[],definitionHash:definition.contentHash,revision:definition.revision}});
+   const warning=host().querySelector('.release-notice');
+   warning.textContent=error.message;action(warning,'Try again',refresh);notice('')
+  })
  }
  async function start(retry=false){
+   navigation(null);
    const mine=++visit;savedDefinition=null;host().setAttribute('aria-busy','true');notice('Checking the saved version…');
    try{
     if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id||''))throw Error('Open View code from a saved contract.');
-    const view=await api('/api/workbench/composer-workflows/'+id);if(mine!==visit)return;const definition=view.definition;if(!definition||definition.workflowId!==id||!view.saved)throw Error('Finish this contract in Design Studio before testing it.');
+    const view=await api('/api/workbench/composer-workflows/'+id);if(mine!==visit)return;
+    const definition=view.definition;
     const requested=new URL(location.href).searchParams.get('definitionHash');
+    if(!definition||definition.workflowId!==id)throw Error('The saved contract could not be verified.');
+    if(!view.saved){
+     if(requested)throw Error('The contract changed. Generate code from the current version.');
+     throw Object.assign(Error('Save your first step in Design Studio.'),{unsaved:true});
+    }
     savedDefinition=definition;
     $('step-list').replaceChildren();navigation(definition);$('identity').textContent=definition.name;
+    if(requested&&definition.contentHash!==requested)throw Error('The contract changed. Generate code from the current version.');
     await reviewPage(mine,definition);
    }catch(error){
     if(mine!==visit)return;
-    if(!savedDefinition&&id&&error.status===404){
-     const panel=make('section','','fr-release');
-     panel.append(make('h2','Finish this contract in Design Studio'),make('p','Complete the remaining steps to test this version.'));
-     action(panel,'Open Design Studio',()=>location.assign(studio())).className='rw-primary';
+    if(!savedDefinition&&(error.status===404||error.unsaved||!id)){
+     const panel=make('section','','fr-release recovery');
+     let draft=!!error.unsaved;
+     // A new contract is stored before its first workflow. Confirm its identity
+     // in this library. An old tab or a pinned URL cannot establish that it exists.
+     if(error.status===404&&id&&!new URL(location.href).searchParams.has('definitionHash')){
+      let record;
+      try{record=await api('/api/workbench/compositions/'+id);}
+      catch(lookup){
+       if(mine!==visit)return;
+       if(lookup.status!==404)return failed(lookup);
+      }
+      if(mine!==visit)return;
+      if(record?.nativeComposition===true&&record.packageId===id&&
+         Array.isArray(record.steps)&&record.steps.length===0&&
+         Array.isArray(record.instruction?.stepOccurrences)&&record.instruction.stepOccurrences.length===0){
+       draft=true;
+       $('identity').textContent=record.composition.name;
+       window.FrielWorkspaceShell.currentContract(record.composition.name);
+      }
+     }
+     panel.append(make('h2',draft?'Save your first step':'Contract unavailable'),make('p',draft?'Save a step in Design Studio to generate draft code.':'This contract could not be found in the current library. Open a saved contract to generate code.'));
+     action(panel,draft?'Open Design Studio':'Back to Library',()=>location.assign(draft?studio():'/?view=home&desk=library')).className='rw-primary';
      host().replaceChildren(panel);host().setAttribute('aria-busy','false');notice('');
     }else failed(error);
    }

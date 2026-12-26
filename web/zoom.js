@@ -146,7 +146,7 @@ window.communityZoom=(nativeComposition)=>{
       sizeFrame();
       state.panX = Math.max(16, (frame.clientWidth - width * state.zoom) / 2);
       state.panY = Math.max(16, 16 + (availableHeight - height * state.zoom) / 2);
-      frame.scrollTop = 0; frame.scrollLeft = 0; paintZoom(); return true;
+      frame.scrollTop = 0; frame.scrollLeft = 0; paintZoom(); centreSingle(); return true;
     }
     if (nativeComposition?.active()) {
       const width = Math.max(1, layoutW), height = Math.max(1, layoutH);
@@ -166,6 +166,18 @@ window.communityZoom=(nativeComposition)=>{
     return true;
   }
 
+ // Fit the actual single card, including any canvas padding, after the
+ // inspector changes the usable width. Preserve zoom and manual panning.
+ const frame=$('visual-zoom-frame');
+ function centreSingle(){
+  const board=$('navigator-board'),cards=board.querySelectorAll('.fr-card');
+  if(cards.length!==1||frame.inert||!frame.clientWidth||!cards[0].offsetWidth)return;
+  const box=frame.getBoundingClientRect(),card=cards[0].getBoundingClientRect();
+  if(card.width>frame.clientWidth)return;
+  state.panX+=box.left+(frame.clientWidth-card.width)/2-card.left;
+  paintZoom()
+ }
+ new ResizeObserver(centreSingle).observe(frame);
  $('zoom-out').onclick=()=>setZoom(state.zoom-.1);
  $('zoom-in').onclick=()=>setZoom(state.zoom+.1);
  $('zoom-fit').onclick=fitZoom;

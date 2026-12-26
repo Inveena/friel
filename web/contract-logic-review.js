@@ -859,7 +859,7 @@ window.FrielContractLogicReview = function ({page, api, openTest, openBatches, c
     if(sourceTrigger){dialog=disclosureSource(step);page.append(dialog);}
     const remembered=openedDetails.get(page.dataset.scopedDetails)||[];
     page.querySelectorAll('details').forEach(d=>{if(remembered.includes(d.firstElementChild?.textContent))d.open=true;});
-    if(dialog)dialog.showModal();
+    if(dialog)FrielDialogs.open(dialog);
     if(previousFocus)page.querySelector('[aria-label="'+CSS.escape(previousFocus)+'"]')?.focus({preventScroll:true});
   }
   return {open, leave() { if(issue && model)issueDrafts.set(issueKey(),issue);visible=false;generation++; }};

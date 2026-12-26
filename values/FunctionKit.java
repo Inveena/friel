@@ -122,6 +122,8 @@ public final class FunctionKit {
             "item",
             "count",
             "sum",
+            "min",
+            "max",
             "onlyElement",
             "halfUp",
             "group",

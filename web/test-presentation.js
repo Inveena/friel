@@ -36,14 +36,14 @@ window.FrielRelease=(()=>{
  function summary(s){
   const row=s.cases.find(c=>c.testId===s.testId),name=row?.name||'This test';
   const statuses={
-   NEW:s.previous?'The contract has changed. Test this version.':'No tests run for this version',
-   READY:'Ready for export review',APPROVED:'Approved for export'+(s.policy==='friel-contract-evidence/1'?' · Earlier approval policy':''),
-   UNCHECKED:'Ran · No expected result',UNVERIFIED:name+' needs an independently checked expectation',
+   NEW:s.previous?'The contract has changed. Test this version.':'Run a test to start approval',
+   READY:'Ready for review',APPROVED:'Approved for export'+(s.coverageAdvisory?'':' · Earlier approval policy'),
+   UNCHECKED:'Rune has yet to reproduce a successful whole-contract result for this version',UNVERIFIED:'Review '+name+' and run it again',
    QUEUED:'Compiling and testing the code…',CHECKING:'Compiling and testing the code…',RUNNING:'Running the test…',
    FAILED_RUN:row?.busyBeforeDispatch?'Other tests are running. Your inputs are saved.':name+' did not finish',DIFFERENT:name+' differs from the expected result',
    UNTESTED:name+' is saved. Code has yet to be checked.',FAILED:'Rune could not verify '+name,
    INCONSISTENT:'The tested sources differ. Review '+name+'.',UNAVAILABLE:'The record for '+name+' is unavailable.',
-   MISSING:canTest(s)?'Test the remaining outcomes':'Review the remaining checks',INCOMPLETE:'Finish the contract',FLAGGED:'Review the flagged step'};
+   MISSING:'Run a whole-contract test',INCOMPLETE:'Finish the contract',FLAGGED:'Review the flagged step'};
   return statuses[s.status]||'Check the current contract';
  }
  // Share in-flight reads across repeated paints of the same view. A decision always forces a fresh read.
@@ -79,8 +79,11 @@ window.FrielRelease=(()=>{
   const title=covered+' of '+applicable.length+(proved.length?' applicable':'')+' checks covered by tests';
   return {checks,proved,applicable,unseen,title};
  }
+ function unreachable(s,k){
+  return Object.values(s.testGuidance||{}).some(line=>line.unreachable?.some(path=>k===path||k.startsWith(path+'/')));
+ }
  function canTest(s){
-  return coverage(s).unseen.some(([k])=>!s.fixedChecks?.[k]);
+  return coverage(s).unseen.some(([k])=>!s.fixedChecks?.[k]&&!unreachable(s,k));
  }
  function termValue(term){
   const v=term.value;
@@ -116,10 +119,10 @@ window.FrielRelease=(()=>{
    for(const t of entries){
     const row=element('div');
     const literal=t.embedded&&/^Constant \d+$/.test(t.name);
-    const label=element('dt',literal?(t.step||'Rule')+' · '+(t.origin||'Formula').split(' in ')[0]+' · value '+t.name.split(' ')[1]:t.name||'Saved value');
+    const label=element('dt',literal?(t.step||'Rule')+' · value '+t.name.split(' ')[1]:t.name||'Saved value');
     const value=element('dd',t.kind==='fixed'?(t.displayValue??termValue(t)):'Calculated by Friel');
     const origin=[...new Set([t.origin?.includes(t.step)?'':t.step,t.origin].filter(v=>typeof v==='string'&&v.trim()))];
-    if(origin.length)value.append(element('small',origin.join(' · ')));
+    if(origin.length&&!literal)value.append(element('small',origin.join(' · ')));
     row.append(label,value);values.append(row);
    }
    block.append(values);pane.append(block);
@@ -166,6 +169,12 @@ window.FrielRelease=(()=>{
    for(const [key] of related)listed.add(key);
    const part=element('section');
    part.append(element('h4',line.step),element('p','Rule under test · '+line.rule));
+   if(line.unreachable){
+    for(const [key] of unseen)if(line.unreachable.some(path=>key===path||key.startsWith(path+'/')))listed.add(key);
+    part.append(element('p',line.note));
+    if(open)part.append(open(line.occurrenceId));
+    section.append(part);continue;
+   }
    if(related.some(([key])=>key===group+'/boundary'))
     part.append(element('p','For the boundary test, make both sides equal.'));
    if(line.note)part.append(element('p',line.note.startsWith('No single input change')?'Choose the test inputs yourself.':line.note));
@@ -209,11 +218,28 @@ window.FrielTrials = (() => {
   const whole=digits.slice(0,point).replace(/^0+(?=\d)/,''),fraction=digits.slice(point).replace(/0+$/,'');
   return (value.startsWith('-')?'-':'')+whole+(fraction?'.'+fraction:'');
  }
+ // Render only the catalogue's measured types. Unknown records keep their fields.
+ function measuredText(v){
+  if(!v?.fields||typeof BlockKit==='undefined')return '';
+  const m=BlockKit.measures;
+  if(v.typeId===m.money.id){
+   const code=v.fields[m.money.fields[1].id]?.fields?.[m.unit.fields[0].id];
+   if(BlockKit.cash(code))try{return code+' '+m.unpack(code,v)}catch{}
+  }
+  if(v.typeId===m.unit.id)return v.fields[m.unit.fields[0].id]||'';
+  if(v.typeId===m.quote.id){
+   const pair=v.fields[m.quote.fields[0].id]?.fields,rate=v.fields[m.quote.fields[1].id];
+   const [from,to,basis]=m.pair.fields.map(f=>pair?.[f.id]);
+   if(from&&to&&basis?.memberId===m.basis.members[1].id&&rate!=null)return rate+' '+to+' per '+from
+  }
+  return ''
+ }
  function format(value,port,locals=[]){
   if(value==null)return 'No result';
   if(typeof value==='boolean')return value?'Yes':'No';
   if(Array.isArray(value))return value.length?value.map(v=>format(v,port,locals)).join(', '):'Empty list';
   const {decl}=T().resolve(port,locals);
+  if(measuredText(value))return measuredText(value);
   if(value.fields)return (decl?.fields||decl?.alternatives||[]).filter(f=>Object.hasOwn(value.fields,f.id)).map(f=>f.name+' · '+format(value.fields[f.id],f,locals)).join('\n')||'No fields';
   if(value.memberId)return decl?.members?.find(m=>m.id===value.memberId)?.name||'Unknown category';
   const u=units(port,locals);
@@ -229,9 +255,9 @@ window.FrielTrials = (() => {
   return u==='%'?shift(String(value),2)+'%':String(value);
  }
 
- return {format,shift};
+ return {format,shift,measuredText};
 })();
-window.FrielTestPresentation = (() => {
+window.FrielTestPresentation = (() => { const {measuredText}=window.FrielTrials;
   const clone = value => structuredClone(value);
   const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
   const fingerprint = value => JSON.stringify(canonical(value));
@@ -272,8 +298,13 @@ window.FrielTestPresentation = (() => {
     const number=v=>{const x=String(v);if(x.length>1000||! /^-?\d+(?:\.\d+)?$/.test(x))throw Error('An exact decimal value is unavailable.');return decimal(BigInt(x.replace('.','')),x.includes('.')?x.length-x.indexOf('.')-1:0);};
     const decimalText=v=>{const sign=v.n<0n?'-':'',digits=(v.n<0n?-v.n:v.n).toString().padStart(v.s+1,'0');return sign+(v.s?digits.slice(0,-v.s)+'.'+digits.slice(-v.s):digits);};
     const encode=v=>isDecimal(v)?decimalText(v):Array.isArray(v)?v.map(encode):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).filter(([,v])=>v!==undefined).map(([k,v])=>[k,encode(v)])):v;
-    const text=v=>v===undefined?'Absent':isDecimal(v)?decimalText(v):typeof v==='string'?JSON.stringify(v):typeof v==='object'?JSON.stringify(encode(v)):String(v);
-    const decode=(v,p,depth=0)=>{check(depth);if(v===undefined)return v;if((p?.max??1)!==1){if(!Array.isArray(v))throw Error('A recorded list is unavailable.');return v.map(x=>decode(x,{...p,max:1},depth+1));}let type=p?.type,seen=new Set(),t=(rule.localTypes||[]).find(t=>t.id===type);while(t?.kind==='typeAlias'){if(seen.has(type))throw Error('A saved type alias is cyclic.');seen.add(type);type=t.type;t=(rule.localTypes||[]).find(t=>t.id===type);}if(['number','int','integer'].includes(type))return number(v);if(v&&typeof v==='object'){if(!t||!v.fields||v.typeId!==type)throw Error('A recorded value has an incompatible type.');return {typeId:type,fields:Object.fromEntries(Object.entries(v.fields).map(([id,x])=>[id,decode(x,fields.get(id),depth+1)]))};}return v;};
+    const member=v=>{
+     const name=rule.localTypes.find(d=>d.id===v.enumId&&d.kind==='enum')?.members.find(m=>m.id===v.memberId)?.name;
+     if(!name)throw Error('Unknown option in saved calculation.');
+     return name
+    };
+    const text=v=>v?.enumId?member(v):v===undefined?'Absent':isDecimal(v)?decimalText(v):typeof v==='string'?JSON.stringify(v):typeof v==='object'?(measuredText(encode(v))||JSON.stringify(encode(v))):String(v);
+    const decode=(v,p,depth=0)=>{check(depth);if(v===undefined)return v;if((p?.max??1)!==1){if(!Array.isArray(v))throw Error('A recorded list is unavailable.');return v.map(x=>decode(x,{...p,max:1},depth+1));}let type=p?.type,seen=new Set(),t=(rule.localTypes||[]).find(t=>t.id===type);while(t?.kind==='typeAlias'){if(seen.has(type))throw Error('A saved type alias is cyclic.');seen.add(type);type=t.type;t=(rule.localTypes||[]).find(t=>t.id===type);}if(['number','int','integer'].includes(type))return number(v);if(t?.kind==='enum'&&v?.enumId===type){member(v);return v}if(v&&typeof v==='object'){if(!t||!v.fields||v.typeId!==type)throw Error('A recorded value has an incompatible type.');return {typeId:type,fields:Object.fromEntries(Object.entries(v.fields).map(([id,x])=>[id,decode(x,fields.get(id),depth+1)]))};}return v;};
     const env=new Map();const arithmetic=(kind,a,b)=>{if(!isDecimal(a)||!isDecimal(b))throw Error('Arithmetic requires present decimal values.');const s=Math.max(a.s,b.s),x=a.n*10n**BigInt(s-a.s),y=b.n*10n**BigInt(s-b.s);if(kind==='add')return decimal(x+y,s);if(kind==='subtract')return decimal(x-y,s);if(kind==='multiply')return decimal(a.n*b.n,a.s+b.s);if(kind==='divide'){if(!b.n)throw Error('Division by zero.');let n=a.n*10n**BigInt(b.s),d=b.n*10n**BigInt(a.s),scale=0;while(n%d&&scale<200){n*=10n;scale++;}if(n%d)throw Error('This division needs execution-specific rounding; no intermediate value is inferred.');return decimal(n/d,scale);}throw Error('Unsupported arithmetic.');};
     const symbols={add:'+',subtract:'−',multiply:'×',divide:'÷',gt:'>',ge:'≥',lt:'<',le:'≤',eq:'=',ne:'≠',and:'and',or:'or'};
     // A formula describes the saved expression. It never contains the
@@ -293,6 +324,12 @@ window.FrielTestPresentation = (() => {
       if(k==='extract')return formula(e.expression,depth+1)+' for each row of '+formula(e.source,depth+1);
       if(k==='onlyElement')return 'Single value from '+formula(e.value,depth+1);
       if(k==='sum'||k==='count')return (k==='sum'?'Total of ':'Count of ')+formula(e.value,depth+1);
+      if(k==='member')return member(e);
+      if(k==='construct'&&typeof BlockKit!=='undefined'&&e.typeId===BlockKit.measures.money.id){
+       const component=e.fields.find(f=>f.fieldId===BlockKit.measures.money.fields[0].id);
+       const currency=e.fields.find(f=>f.fieldId===BlockKit.measures.money.fields[1].id)?.expression.fields?.[0].expression;
+       if(currency?.kind==='string')return formula(component.expression,depth+1)+' in '+currency.value
+      }
       if(k in symbols)return '('+formula(e.left,depth+1)+' '+symbols[k]+' '+formula(e.right,depth+1)+')';if(k==='reference')return ports.get(e.inputId)?.name||(e.inputId===rule.output?.id?rule.output.name:'Unknown saved input');if(k==='alias')return aliases.get(e.aliasId)?.name||'Unknown saved alias';if(k==='field')return formula(e.value,depth+1)+' → '+(fields.get(e.fieldId)?.name||'Unknown saved field');if(k==='if')return '('+(e.rules||[]).map(r=>'if '+formula(r.when,depth+1)+' then '+formula(r.then,depth+1)).join('; else ')+'; otherwise '+formula(e.otherwise,depth+1)+')';if(k==='construct')return '{ '+(e.fields||[]).map(f=>(fields.get(f.fieldId)?.name||'Field')+': '+formula(f.expression,depth+1)).join('; ')+' }';if(k==='exists'||k==='not')return k+'('+formula(e.value,depth+1)+')';if(k==='empty')return 'Absent';if(['number','int','integer','string','boolean','date','time','dateTime','zonedDateTime'].includes(k))return String(k==='string'?JSON.stringify(e.value):e.value);throw Error('Detailed working is not supported for the saved '+String(k)+' expression.');};
     const temporalType=type=>{const seen=new Set();while(!seen.has(type)){seen.add(type);const t=(rule.localTypes||[]).find(t=>t.id===type);if(t?.kind!=='typeAlias')break;type=t.type;}return ['date','time','dateTime','zonedDateTime'].includes(type);};
     const temporalExpression=(e,seen=new Set(),depth=0)=>{check(depth);if(!e)return false;if(['date','time','dateTime','zonedDateTime'].includes(e.kind))return true;if(e.kind==='reference')return temporalType(ports.get(e.inputId)?.type);if(e.kind==='field')return temporalType(fields.get(e.fieldId)?.type);if(e.kind==='alias'){if(seen.has(e.aliasId))return false;return temporalExpression(aliases.get(e.aliasId)?.expression,new Set([...seen,e.aliasId]),depth+1);}if(e.kind==='if')return (e.rules||[]).some(r=>temporalExpression(r.then,seen,depth+1))||temporalExpression(e.otherwise,seen,depth+1);return false;};
@@ -375,11 +412,12 @@ window.FrielTestPresentation = (() => {
       else if(k==='alias'){if(aliasOwner)dependencies.get(aliasOwner).add(e.aliasId);else if(captureRoots)roots.add(e.aliasId);if(!aliases.has(e.aliasId))throw Error('A saved alias is missing.');if(!values.has(e.aliasId)){if(busy.has(e.aliasId))throw Error('A saved alias is cyclic.');busy.add(e.aliasId);const previousOwner=aliasOwner;aliasOwner=e.aliasId;dependencies.set(e.aliasId,new Set());const a=aliases.get(e.aliasId),r=evaluate(a.expression,a.name,depth+1);aliasOwner=previousOwner;values.set(a.id,r.v);rows.push({aliasId:a.id,expression:r.expression,name:a.name,formula:r.f,values:r.s,result:text(r.v)});busy.delete(a.id);}v=values.get(e.aliasId);f=aliases.get(e.aliasId).name;}
       else if(k==='reference'){reads.add(e.inputId);if(!env.has(e.inputId))throw Error('The recorded input for a saved reference is unavailable.');v=env.get(e.inputId);f=formula(e);}
       else if(k==='field'){const r=evaluate(e.value,label,depth+1);if(r.v!==undefined&&(!r.v?.fields||!fields.has(e.fieldId)))throw Error('A saved field cannot be resolved.');v=r.v?.fields?.[e.fieldId];f=formula(e);}
+      else if(k==='member'){v={enumId:e.enumId,memberId:e.memberId};f=member(v);}
       else if(k==='empty'){v=undefined;f='Absent';}
       else if(['number','int','integer'].includes(k)){v=number(e.value);f=String(e.value);}
       else if(['string','date','time','dateTime','zonedDateTime','boolean'].includes(k)){v=e.value;f=formula(e);}
       else if(k==='exists'||k==='not'){const r=evaluate(e.value,label,depth+1);v=k==='exists'?r.v!==undefined&&(!Array.isArray(r.v)||r.v.length>0):!truth(r.v);return {v,f:formula(e),s:k+'('+r.s+')',expression:e};}
-      else if(k in symbols){let order;const a=evaluate(e.left,label,depth+1),b=evaluate(e.right,label,depth+1);if(['add','subtract','multiply','divide'].includes(k))v=arithmetic(k,a.v,b.v);else if(k==='and'||k==='or')v=k==='and'?truth(a.v)&&truth(b.v):truth(a.v)||truth(b.v);else {if((temporalExpression(e.left)||temporalExpression(e.right))&&!(dateOnly(a.v)&&dateOnly(b.v)))throw Error('Date and time comparisons require native runtime semantics; no decision is inferred.');if(a.v===undefined||b.v===undefined)throw Error('A comparison includes an absent operand; runtime semantics are required.');let c;if(isDecimal(a.v)&&isDecimal(b.v)){const s=Math.max(a.v.s,b.v.s),x=a.v.n*10n**BigInt(s-a.v.s),y=b.v.n*10n**BigInt(s-b.v.s);c=x<y?-1:x>y?1:0;}else if(typeof a.v===typeof b.v&&['string','boolean'].includes(typeof a.v)){c=a.v<b.v?-1:a.v>b.v?1:0;}else throw Error('This saved comparison needs runtime-specific semantics.');order=c;v={gt:c>0,ge:c>=0,lt:c<0,le:c<=0,eq:c===0,ne:c!==0}[k];}return {v,order,operands:order===undefined?null:[text(a.v),text(b.v)],f:formula(e),s:'('+a.s+' '+symbols[k]+' '+b.s+')',expression:e};}
+      else if(k in symbols){let order;const a=evaluate(e.left,label,depth+1),b=evaluate(e.right,label,depth+1);if(['add','subtract','multiply','divide'].includes(k))v=arithmetic(k,a.v,b.v);else if(k==='and'||k==='or')v=k==='and'?truth(a.v)&&truth(b.v):truth(a.v)||truth(b.v);else {if((temporalExpression(e.left)||temporalExpression(e.right))&&!(dateOnly(a.v)&&dateOnly(b.v)))throw Error('Date and time comparisons require native runtime semantics; no decision is inferred.');if(a.v===undefined||b.v===undefined)throw Error('A comparison includes an absent operand; runtime semantics are required.');let c;if(isDecimal(a.v)&&isDecimal(b.v)){const s=Math.max(a.v.s,b.v.s),x=a.v.n*10n**BigInt(s-a.v.s),y=b.v.n*10n**BigInt(s-b.v.s);c=x<y?-1:x>y?1:0;}else if(a.v?.enumId&&a.v.enumId===b.v?.enumId&&['eq','ne'].includes(k))c=a.v.memberId===b.v.memberId?0:1;else if(typeof a.v===typeof b.v&&['string','boolean'].includes(typeof a.v)){c=a.v<b.v?-1:a.v>b.v?1:0;}else throw Error('This saved comparison needs runtime-specific semantics.');order=c;v={gt:c>0,ge:c>=0,lt:c<0,le:c<=0,eq:c===0,ne:c!==0}[k];}return {v,order,operands:order===undefined?null:[text(a.v),text(b.v)],f:formula(e),s:'('+a.s+' '+symbols[k]+' '+b.s+')',expression:e};}
       else if(k==='construct'){const result={typeId:e.typeId,fields:{}};for(const field of e.fields||[]){const name=fields.get(field.fieldId)?.name||'Result field',r=evaluate(field.expression,name,depth+1);if(r.v!==undefined)result.fields[field.fieldId]=r.v;rows.push({fieldId:field.fieldId,ownerAlias:aliasOwner,expression:r.expression,name,formula:r.f,values:r.s,result:text(r.v)});}return {v:result,f:formula(e),s:text(result),expression:e};}
       else throw Error('Detailed working is not supported for the saved '+String(k)+' expression.');
       return {v,f,s:text(v),expression:e};
@@ -491,10 +529,10 @@ window.FrielTestPresentation = (() => {
       const reason=recordedReason(rule,working,step);
       if(reason)box.append(make('p',reason,'oe-recorded-reason'));
       const entries=[...summary.calculations,...summary.bounds].filter(entry=>!(reason&&entry.identityFallback));
-      for(const entry of entries){const item=make('div','','oe-working-calculation');if(entries.length>1)item.append(make('strong',entry.name));item.append(make('h5','Formula'),make('code',entry.formula,'oe-working-formula'),make('h5','Values used'),make('code',entry.values+' = '+entry.result,'oe-working-values'));box.append(item);}
+      for(const entry of entries){const item=make('div','','oe-working-calculation');if(entries.length>1)item.append(make('strong',entry.name));item.append(make('h5','Formula'),make('code',entry.formula,'oe-working-formula'),make('h5','Values used'),make('code',entry.values+' → '+(entry.result==='false'?'No':entry.result==='true'?'Yes':entry.result),'oe-working-values'));box.append(item);}
       if(!entries.length&&!reason)box.append(make('p','No arithmetic working is available for this result. The recorded result is shown below.','oe-muted'));
       technical.append(make('p','Intermediate values and decisions are reconstructed, not an original runtime trace. Only the selected calculation dependencies appear above. The complete saved logic is retained below.','oe-working-note'),make('h4','Internal working'));
-      const list=make('ol','','oe-working-list');for(const entry of working.rows){const li=make('li');li.append(make('strong',entry.name),make('code',entry.formula,'oe-working-formula'),make('p',entry.values+' = '+entry.result,'oe-working-values'));list.append(li);}technical.append(list);
+      const list=make('ol','','oe-working-list');for(const entry of working.rows){const li=make('li');li.append(make('strong',entry.name),make('code',entry.formula,'oe-working-formula'),make('p',entry.values+' → '+(entry.result==='false'?'No':entry.result==='true'?'Yes':entry.result),'oe-working-values'));list.append(li);}technical.append(list);
       const decisions=make('details','','oe-working-decisions');decisions.append(make('summary','Decisions and conditions · '+working.decisions.length));for(const entry of working.decisions){const item=make('div','','oe-working-decision');item.append(make('strong',entry.name),make('code',entry.formula),make('p',entry.values+' → '+entry.result));decisions.append(item);}technical.append(decisions);
     }
     const source=make('details','','oe-working-source');source.append(make('summary',working.verified?'Complete saved expressions · all branches':'Saved expressions · no inferred values'),make('pre',working.source));technical.append(source);box.append(technical);return box;
@@ -510,6 +548,7 @@ window.FrielTestPresentation = (() => {
       if(v===undefined||v===null){host.append(make('span',options.absentLabel||'Not provided','oe-value-empty'));return;}
       if(Array.isArray(v)){if(!v.length){host.append(make('span','No items'));return;}const list=make('ol','','oe-value-list');for(const [i,item] of v.entries()){const row=make('li');row.append(make('span','Item '+(i+1),'oe-value-item'));render(row,item,{...p,min:1,max:1},depth+1);list.append(row);}host.append(list);return;}
       let type=p.type,decl=locals.find(d=>d.id===type),seen=new Set();while(decl?.kind==='typeAlias'&&!seen.has(decl.id)){seen.add(decl.id);type=decl.type;decl=locals.find(d=>d.id===type);}
+      if(measuredText(v)){host.append(make('span',measuredText(v)));return;}
       if(typeof v==='object'&&v.enumId){const d=locals.find(d=>d.id===v.enumId);host.append(make('span',safeName(d?.members?.find(m=>m.id===v.memberId)?.name,'Option label unavailable')));return;}
       if(typeof v==='object'&&v.typeId&&v.fields){
         const actual=locals.find(d=>d.id===v.typeId);if(!actual){host.append(make('span','Field descriptions could not be loaded. Open the technical record for the saved value.','oe-value-empty'));return;}
@@ -551,7 +590,7 @@ window.FrielTestResultInspector = (() => {
   const tabs = [['outcome','Outcome'],['inputs','Inputs'],['steps','Steps run'],['wording','Source wording']];
   const labels = {QUEUED:'Queued', RUNNING:'Running', MATCHES:'Match', DIFFERENT:'Different',
     CHECKING_WORDING:'Checking wording', NEEDS_REVIEW:'Needs review', ERROR:'Could not run',
-    REJECTED:'Rule rejected', NOT_REQUESTED:'Ran · No expected result', COMPLETED:'Completed'};
+    REJECTED:'Rule rejected', NOT_REQUESTED:'Earlier test', COMPLETED:'Completed'};
   const issues = new Set(['DIFFERENT','NEEDS_REVIEW','ERROR','REJECTED','INTERRUPTED','CANCELLED','FAILED','UNAVAILABLE']);
   const human = status => {
     const text = String(status || '').toLowerCase().replaceAll('_',' ');
@@ -598,7 +637,7 @@ window.FrielTestResultInspector = (() => {
     if (outcome?.kind === 'rejection') return expected ? 'Rule rejection expected' : 'Rule rejected';
     if (runStatus === 'REJECTED') return 'Rule rejected';
     if (outcome?.present === false) return 'No value returned';
-    if (!outcome?.present) return expected ? 'No expectation' : '—';
+    if (!outcome?.present) return '—';
     const value = outcome.actual;
     if (Array.isArray(value)) return value.length + (value.length === 1 ? ' item' : ' items');
     if (value?.fields) {
@@ -779,7 +818,7 @@ window.FrielTestResultInspector = (() => {
       pair.id = outcomeId; pair.tabIndex = -1;
       const heading = simpleMoney ? measures[0].field.name : output.name;
       if (heading) outcome.append(el('h4',heading));
-      const actualOnly=status==='NOT_REQUESTED'&&!expected;
+      const actualOnly=!expected;
       pair.classList.toggle('is-actual-only',actualOnly);
       for (const [index,result] of [expected,actual].entries()) {
         if(actualOnly&&!index)continue;
@@ -787,7 +826,11 @@ window.FrielTestResultInspector = (() => {
         column.classList.toggle('test-result-primary-value',status === 'MATCHES' && contractReturned);
         column.classList.toggle('test-result-difference',status === 'DIFFERENT' && contractReturned);
         column.append(el('p',contractReturned ? actualLabel : expectedLabel,'test-result-value-label'));
-        if (simpleMoney) {
+        if (contractReturned && model.pendingLabel) {
+          const pending=el('span',model.pendingLabel,'ct-progress');
+          pending.setAttribute('role','status');
+          column.append(pending);
+        } else if (simpleMoney) {
           const {amount,field,unit} = measures[index], measure = el('div','','test-result-measure');
           measure.append(el('span',unit),el('strong',values.readableValue(amount,{...field,unit:''},localTypes).textContent));
           column.append(measure);
@@ -801,6 +844,7 @@ window.FrielTestResultInspector = (() => {
         }
         pair.append(column);
       }
+      if(!model.pendingLabel&&!expected&&!actual?.present&&['RUNNING','CHECKING','QUEUED','PENDING'].includes(runStatus||status))pair.hidden=true;
       outcome.append(pair);
       for (const finding of recordedWording.values()) {
         if (finding.reason) outcome.append(el('p',finding.reason,'test-result-note'));

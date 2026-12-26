@@ -597,18 +597,16 @@ public final class ConnectedDefinitions {
             info = new Info("", true);
           } else info = bound;
         }
-        case "count", "sum", "onlyElement" -> {
+        case "count", "sum", "min", "max", "onlyElement" -> {
           closed(e, "nodeId", "kind", "value");
           Info source = expression(e.path("value"), present, post, depth + 1);
           if (!source.many() && !source.type().isEmpty())
             finding(id, "Choose a List for this operation.");
           if (k.equals("count")) info = new Info("int", false);
-          else if (k.equals("sum")) {
+          else if (Set.of("sum","min","max").contains(k)) {
             if (!source.type().isEmpty() && !source.type().equals("number"))
-              finding(id, "Sum needs a List of Numbers.");
-            info = new Info("number", false);
-          } else {
-            boolean checked = present.contains("one:" + key(e.path("value")));
+              finding(id, "Choose multiple numeric values.");
+            info=new Info("number",!k.equals("sum") && source.min()==0);}else{boolean checked = present.contains("one:" + key(e.path("value")));
             info = new Info(source.type(), !checked);
           }
         }
@@ -1259,7 +1257,7 @@ public final class ConnectedDefinitions {
       r.put(e.path("itemId").asText(), "item:" + e.path("nodeId").asText());
       expressionRoles(e.path("source"), owner, r);
       expressionRoles(e.path(k.equals("filter") ? "predicate" : "expression"), owner, r);
-    } else if (Set.of("count", "sum", "onlyElement").contains(k))
+    } else if (Set.of("count", "sum", "min", "max", "onlyElement").contains(k))
       expressionRoles(e.path("value"), owner, r);
     else if (UNARY.contains(k)||k.equals("halfUp")) expressionRoles(e.path("value"), owner, r);
     else if (k.equals("field")) expressionRoles(e.path("value"), owner, r);

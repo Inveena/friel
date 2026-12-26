@@ -35,6 +35,7 @@ public final class ProvisionalRuneCompile {
     RosettaGenerator generator=injector.getInstance(RosettaGenerator.class);GeneratorContext context=new GeneratorContext();context.setCancelIndicator(CancelIndicator.NullImpl);
     generator.beforeAllGenerate(resources,out,context);
     for(Resource model:models){generator.beforeGenerate(model,out,context);generator.doGenerate(model,out,context);generator.afterGenerate(model,out,context);}
-    generator.afterAllGenerate(resources,out,context);System.out.println("ALL_MODELS_VALIDATED_AND_GENERATED "+models.size());
+    // INCLUDE_EXACT_ROUNDING
+        generator.afterAllGenerate(resources,out,context);System.out.println("ALL_MODELS_VALIDATED_AND_GENERATED "+models.size());
   }
 }

@@ -19,9 +19,23 @@ public final class BusinessRuneSource {
     static String namespace(JsonNode definition,JsonNode selected){
         String root=ProvisionalRuneGenerator.base(definition.path("name").asText(),false,"contract",Set.of()).toLowerCase(Locale.ROOT);
         String part=ProvisionalRuneGenerator.base(selected.path("name").asText(),false,"calculation",Set.of()).toLowerCase(Locale.ROOT);
-        List<String> peers=new ArrayList<>();for(JsonNode s:definition.path("steps"))if(Set.of("definition","supplied-java").contains(s.path("function").path("kind").asText())
-            &&ProvisionalRuneGenerator.base(s.path("name").asText(),false,"calculation",Set.of()).equalsIgnoreCase(part))peers.add(s.path("occurrenceId").asText());
-        Collections.sort(peers);if(peers.size()>1)part+=peers.indexOf(selected.path("occurrenceId").asText())+1;
+        Map<String,SortedSet<String>> groups=new TreeMap<>();
+        for(JsonNode step:definition.path("steps")){
+            if(!Set.of("definition","supplied-java").contains(step.at("/function/kind").asText()))continue;
+            String base=ProvisionalRuneGenerator.base(step.path("name").asText(),false,"calculation",Set.of()).toLowerCase(Locale.ROOT);
+            groups.computeIfAbsent(base,k->new TreeSet<>()).add(step.path("occurrenceId").asText());
+        }
+        // Reserve every authored base before allocating suffixes. Fee1 may already exist.
+        Set<String> taken=new HashSet<>(groups.keySet());
+        for(var group:groups.entrySet()){
+            if(group.getValue().size()<2)continue;
+            int number=0;
+            for(String key:group.getValue()){
+                String candidate;
+                do{candidate=group.getKey()+(++number);}while(!taken.add(candidate));
+                if(key.equals(selected.path("occurrenceId").asText()))part=candidate;
+            }
+        }
         return "friel.generated."+root+".v"+definition.path("revision").asInt()+"."+part;
     }
     private static String quote(String value){try{return JSON.writeValueAsString(value);}catch(Exception e){throw new IllegalArgumentException(e);}}
@@ -93,7 +107,9 @@ public final class BusinessRuneSource {
                 .append(field.path("declaration").asText()).append(inputDescription(definition,selected,field)).append("\n");
             else signature.append("        ").append(parameter).append(" ").append(inputType).append(" (1..1)\n");
         }
-        signature.append("    output:\n        ").append(result).append(" ").append(declared(fn,out,types,domain)).append(description(out)).append("\n");
+        signature.append("    output:\n        ").append(result).append(" ").append(declared(fn,out,types,domain)).append(domain && selected.at("/scope/outputDescription").isTextual()
+                ? description(object().put("description", FrameworkRuneCoordinator.cleanNote(selected.at("/scope/outputDescription").asText())))
+                : description(out)).append("\n");
         List<Edit> edits=new ArrayList<>();edits.add(new Edit(10,10+oldNamespace.length(),ns));edits.add(new Edit(functionAt,bodyAt,signature.toString()));
         Map<String,String> tokens=new HashMap<>();if(!domain)inputs.forEach((id,name)->tokens.put(name,"("+parameter+" -> "+name+")"));tokens.put("result",result);
         // Only change declared tokens in the function body. Preserve strings and local type declarations verbatim.
@@ -121,14 +137,18 @@ public final class BusinessRuneSource {
     }
     private static String inputDescription(JsonNode definition,JsonNode step,JsonNode field){
         JsonNode source=step.path("reads").path(field.path("inputId").asText());
+        String note=FrameworkRuneCoordinator.inputNote(step,field.path("inputId").asText());
         switch(source.path("kind").asText()){
             case "input" -> {
-                for(JsonNode fact:definition.path("externalInputs"))if(fact.path("id").equals(source.path("inputId")))
-                    return description(object().put("description",FrameworkRuneCoordinator.originDescription(fact.path("origin").asText("unclassified"),fact)));
+                for(JsonNode fact:definition.path("externalInputs"))if(fact.path("id").equals(source.path("inputId"))){
+                    String calendar=FrameworkRuneCoordinator.calendarNote(step,field.path("inputId").asText());
+                    if(!calendar.isEmpty())note=calendar;
+                    return description(object().put("description",FrameworkRuneCoordinator.originDescription(fact.path("origin").asText("unclassified"),fact,note)));
+                }
             }
             case "output" -> {
                 for(JsonNode producer:definition.path("steps"))if(producer.path("occurrenceId").equals(source.path("occurrenceId")))
-                    return description(object().put("description","Result from "+producer.path("name").asText()));
+                    return description(object().put("description",(note.isEmpty()?"":note+" · ")+"Result from "+producer.path("name").asText()));
             }
             case "election","literal" -> {return description(object().put("description","Contract term"));}
         }
@@ -140,7 +160,10 @@ public final class BusinessRuneSource {
         Map<String,String> types=new HashMap<>();
         for(JsonNode s:projected.path("symbolMappings"))if(s.path("symbolKind").asText().equals("localType"))types.put(s.path("originalSymbol").asText(),s.path("symbol").asText());
         String text=declared(fn,port,types,projected.path("domainSource").asBoolean());
-        return org.finos.cdm.author.function.LocalTypes.BUILTINS.contains(port.path("type").asText())?text:projected.path("namespace").asText()+"."+text;
+        return projected.path("coordinatorLocal").asBoolean()||org.finos.cdm.author.function.LocalTypes.BUILTINS.contains(port.path("type").asText())?text:typeNamespace(projected)+"."+text;
+    }
+    static String typeNamespace(JsonNode fn){
+        return fn.path("aliasNamespace").asText(fn.path("measureNamespace").asText(fn.path("namespace").asText()));
     }
     static String call(JsonNode function, List<String> arguments) {
         String target=function.path("namespace").asText()+"."+function.path("entryPoint").asText();

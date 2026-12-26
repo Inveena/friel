@@ -17,7 +17,7 @@
  let current=null, section='contracts', items=[], serial=0, zoom;
  const link=id=>'/?'+new URLSearchParams({composition:id,view:'composition',calculationSequence:'1'});
  const tabNames=['contracts','functions','documents','trash'];
- const code=id=>'/rune-workspace?viewCode=1&composition='+encodeURIComponent(id);
+ const code=id=>'/rune-workspace?draftCode=1&composition='+encodeURIComponent(id);
  function showView(view){
     document.body.dataset.view=view;
     $('library').hidden=view!=='home';$('studio').hidden=$('title-block').hidden=view==='home';
@@ -77,7 +77,7 @@
    $('rename-information').hidden=!rename||!studio.savedSequence();
    $('new-heading').textContent=rename?'Rename contract':'Create a contract';
    $('create').querySelector('[type=submit]').textContent=rename?'Save changes':'Open Design Studio';
-   $('create-dialog').showModal();$('create-name').focus();$('create-name').select();
+   FrielDialogs.open($('create-dialog'));$('create-name').focus();$('create-name').select();
  }
  $('rename-contract').onclick=()=>form(true);
  $('create').onsubmit=guard(async ev=>{
@@ -94,7 +94,7 @@
    finally{submit.disabled=false;}
  });
  const picker=$('function-picker'),pick=$('function-file'),error=$('picker-error');
- $('import-open').onclick=()=>{error.hidden=true;picker.showModal();};
+ $('import-open').onclick=()=>{error.hidden=true;FrielDialogs.open(picker);};
  $('picker-cancel').onclick=()=>picker.close();
  $('picker-choose').onclick=()=>pick.click();
  picker.oncancel=e=>{if(picker.hasAttribute('aria-busy'))e.preventDefault();};
@@ -129,6 +129,7 @@
    const dialog=el('dialog','','community-dialog library-action'),form=el('form');
    dialog.setAttribute('aria-labelledby','action-heading');
    const naming=action==='rename'||action==='duplicate';
+   if(action==='trash')dialog.classList.add('fd-warning');
    const title=el('h2',naming?verbs[action]+' '+description:action==='delete'?'Delete '+description+' “'+name+'” permanently?':'Move '+description+' “'+name+'” to Trash?');
    title.id='action-heading';
    let input;
@@ -182,7 +183,7 @@
    dialog.oncancel=e=>{if(busy)e.preventDefault()};
    dialog.onclose=()=>dialog.remove();
    form.onsubmit=e=>{e.preventDefault();commit()};
-   document.body.append(dialog);dialog.showModal();
+   document.body.append(dialog);FrielDialogs.open(dialog);
    if(input){input.focus();input.select()}else cancel.focus();
  }
  function actions(item){

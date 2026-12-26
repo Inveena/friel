@@ -8,8 +8,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
-/** Exact numeric lowering. No Java prediction or rewriting of a result.
- * Only Rune performs arithmetic on business inputs, in both compiled paths. */
+/** Rune retains the original route and precision checks before exact rounding. */
 final class ExactRules {
     private static final BigInteger LIMIT=BigInteger.ONE.shiftLeft(96);
     private static final JsonNodeFactory JSON=JsonNodeFactory.instance;
@@ -35,6 +34,14 @@ final class ExactRules {
             if(key.equals("nodeId"))continue;
             var v=entry.getValue();
             if(v.isArray()){
+                if(key.equals("fields") && n.path("kind").asText().equals("construct")){
+                    var fields=result.putArray(key);
+                    for(var field:v){
+                        var f=fields.addObject().put("fieldId",field.path("fieldId").asText());
+                        f.set("expression",copy(field.path("expression")));
+                    }
+                    continue;
+                }
                 if(!key.equals("rules"))throw invalid("Use a single amount before dividing or rounding.");
                 var rules=result.putArray(key);
                 for(var rule:v){
@@ -67,6 +74,14 @@ final class ExactRules {
     private Fraction split(JsonNode e){
         String kind=e.path("kind").asText();
         if(Set.of("reference","number","int","alias").contains(kind))return new Fraction(e,number("1"));
+        // Direct scalar projections preserve the input scale. Keep the actual field
+        // access in Rune and never hide a nested quotient or rounding operation.
+        if(kind.equals("field")){
+            var base=e.path("value");
+            if(base.path("kind").asText().equals("reference") ||
+                    (base.path("kind").asText().equals("construct") && !special(base)))
+                return new Fraction(e,number("1"));
+        }
         if(!Set.of("add","subtract","multiply","divide").contains(kind))
             throw invalid("Round an arithmetic result of scalar inputs. Separate any earlier decision first.");
         var a=split(e.path("left"));
@@ -100,7 +115,7 @@ final class ExactRules {
                 guard("The rounded result must fit the exact decimal range", op("and",
                         op("lt",score,product(divisor,number(bound))),
                         op("gt",score,product(divisor,number("-"+bound)))));
-                ((ObjectNode)e).set("value",copy(op("divide",score,divisor)));
+                ((ObjectNode)e).set("value",copy(org.finos.cdm.author.compiler.HybridRounding.ENABLED ? op("divide",ratio.n,ratio.d) : op("divide",score,divisor)));
             }
             case "add","multiply","subtract","divide" -> {
                 visit(e.path("left"));visit(e.path("right"));
@@ -159,6 +174,8 @@ final class ExactRules {
     // Find the highest integer k whose lower rounding boundary is met.
     // A tie at k - 0.5 belongs to k for k > 0 and k - 1 otherwise.
     static String rune(JsonNode e,String score,String divisor){
+        if (org.finos.cdm.author.compiler.HybridRounding.ENABLED)
+            return org.finos.cdm.author.compiler.HybridRounding.NAME+"("+score+", "+divisor+", "+scale(e)+")";
         StringBuilder list=new StringBuilder("[-").append(LIMIT).append(".0");
         for(BigInteger bit=LIMIT;bit.signum()>0;bit=bit.shiftRight(1))list.append(", ").append(bit).append(".0");
         String next="(roundedUnits + incrementUnits)";

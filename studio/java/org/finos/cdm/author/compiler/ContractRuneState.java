@@ -44,8 +44,8 @@ final class ContractRuneState {
         return "type " + type + ":\n" + declarations + "\n";
     }
 
-    String outputDeclaration() {
-        return "    output:\n        " + OUTPUT + " " + type + " (1..1)\n";
+    String outputDeclaration(String field) {
+        return "    output:\n        " + OUTPUT + " " + type + " (1..1) <\"Contract result: " + field + "\">\n";
     }
 
     String assignments() {

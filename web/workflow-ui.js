@@ -255,11 +255,11 @@ window.FrielWorkflowUI = H => {
       const dismiss=button('',()=>d.close(),'input-details-dismiss');dismiss.setAttribute('aria-label','Close input details');dismiss.title='Close';dismiss.append(icon(['m6 6 12 12M18 6 6 18']));head.append(dismiss);
       body.classList.add('input-details-body');body.append(node('span','Input defined','input-details-status'),node('p','Recorded for use by later steps.','input-details-description'));
       const presentation=valuePresentation(output,definition.observation?.localTypes||step.step?.rune?.localTypes||[],definition.outputUnit,{definitionHash:data.definition.contentHash,occurrenceId:step.occurrenceId,portId:output.id});
-      if(definition.outputScope){
-       body.append(node('p','Source · '+definition.outputScope,'input-details-metadata'));
-       if(definition.observation?.inputs?.length===1&&definition.reads?.[definition.observation.inputId]?.kind==='input'&&['Agreement','User','Authorised decision','External source'].includes(definition.outputScope.split(' · ')[0]))
-        body.append(button('Edit observation',()=>{d.close();return FrielStepPicker.edit(modalOwner,step.occurrenceId)}));
-      }
+      const note=definition.scope?.inputDescriptions?.[definition.observation?.inputId]??definition.outputScope;
+      if(note)body.append(node('p',note,'input-details-metadata'));
+      if(definition.observation?.inputs?.length===1&&definition.reads?.[definition.observation.inputId]?.kind==='input'&&
+        (definition.scope?.inputDescriptions||['Agreement','User','Authorised decision','External source'].includes((definition.outputScope||'').split(' · ')[0])))
+       body.append(button('Edit observation',()=>{d.close();return FrielStepPicker.edit(modalOwner,step.occurrenceId)}));
       body.append(window.FrielValuePresentation.render(presentation,{heading:presentation.kind==='record'?'Values in this input':'Input structure'}));
       if(definition.outputUnit){const review=button(window.FrielValuePresentation.measure(definition.outputUnit)?.kind==='currency'?'Review currency basis':'Review units and meaning',async()=>{if(owner!==modalOwner||fingerprint()!==modalSnapshot)throw Error('The contract changed. Reopen this input before reviewing its units.');d.close();await meaningEditor(step);},'vp-more');body.append(review);}
       if(spec?.operation?.kind==='determination'&&spec.operation.authority)body.append(node('p','Responsible party · '+spec.operation.authority,'input-details-metadata'));
@@ -571,7 +571,7 @@ window.FrielWorkflowUI = H => {
     try{
       await H.settle();
       if(left||!active||owner!==selected||serial!==epoch||fingerprint()!==snapshot||location.href!==url||document.body.dataset.view!==view||pending||dirty||!data?.saved)return true;
-      location.assign('/rune-workspace?viewCode=1&composition='+encodeURIComponent(selected)+'&definitionHash='+encodeURIComponent(version));
+      location.assign('/rune-workspace?draftCode=1&composition='+encodeURIComponent(selected)+'&definitionHash='+encodeURIComponent(version));
     }finally{observer.disconnect();window.removeEventListener('popstate',navigation);window.removeEventListener('pagehide',navigation);exportOpening=false;}
     return true;
   }
@@ -644,9 +644,13 @@ window.FrielWorkflowUI = H => {
     })().catch(error);
   });
   function chooseFinalResult(onChosen){
-    dialog('What should this operation return?',(body,d)=>{
-      body.append(node('p','Choose the result you want to inspect for the complete operation. This is a deliberate choice, independent of the visual order.','workflow-muted'));
-      let found=false;for(const step of sequenceSteps()){const port=outputOf(step);if(!port?.type)continue;found=true;body.append(button(step.name+' · '+port.name,async()=>{const next=copy(data.definition),selected={kind:'output',occurrenceId:step.occurrenceId,outputPortId:port.id,fieldPath:[]};if(sameJson(next.finalOutput,selected)){outputConfirmed=true;persistSession();d.close();if(typeof onChosen==='function')onChosen();else H.render();return;}next.finalOutput=selected;await validateDraft(next);outputConfirmed=true;persistSession();H.guide?.invalidate();d.close();if(typeof onChosen==='function')onChosen();else H.render();}));}
+    dialog('Choose the contract result',(body,d)=>{
+      d.classList.add('result-picker');
+      body.append(node('p','Select the value this contract should return.','workflow-muted'));
+      let found=false;for(const step of sequenceSteps()){const port=outputOf(step);if(!port?.type)continue;found=true;body.append(button(step.name===port.name?port.name:step.name+' · '+port.name,async()=>{const next=copy(data.definition),selected={kind:'output',occurrenceId:step.occurrenceId,outputPortId:port.id,fieldPath:[]};const chosen=next.steps.find(x=>x.occurrenceId===step.occurrenceId);
+      const wasAutomatic=chosen?.scope?.automaticResult;
+      if(wasAutomatic)chosen.scope.automaticResult=false;
+      if(!wasAutomatic&&sameJson(next.finalOutput,selected)){outputConfirmed=true;persistSession();d.close();if(typeof onChosen==='function')onChosen();else H.render();return;}next.finalOutput=selected;await validateDraft(next);outputConfirmed=true;persistSession();H.guide?.invalidate();d.close();if(typeof onChosen==='function')onChosen();else H.render();}));}
       if(!found)body.append(node('p','Define a step’s result before choosing the overall result.'));
     });
   }
@@ -818,7 +822,12 @@ window.FrielWorkflowUI = H => {
   }
   function removeTile(occurrenceId){
     const id=owner,before=fingerprint(),target=definitionStep(occurrenceId);if(!target)return;
-    dialog('Remove step?',(body,d)=>{body.append(node('p','Remove '+target.name+' from this draft? The saved function and original contract stay in the Library. Later steps that use this result will need a new source.'));const actions=node('div','','native-dialog-actions');actions.append(button('Cancel',()=>d.close()),button('Remove step',async()=>{if(owner!==id||fingerprint()!==before||pending||runPending)throw Error('The steps changed. Review them before removing this step.');const next=copy(data.definition);next.steps=next.steps.filter(step=>step.occurrenceId!==occurrenceId);next.sequence=next.sequence.filter(value=>value!==occurrenceId);for(const step of next.steps){for(const [key,source]of Object.entries(step.reads||{}))if(source?.occurrenceId===occurrenceId)delete step.reads[key];for(const key of ['condition','collection'])if(step[key]?.occurrenceId===occurrenceId)step[key]={};}if(next.finalOutput?.occurrenceId===occurrenceId){next.finalOutput={};outputConfirmed=false;}await validateDraft(next);d.close();},'danger'));body.append(actions);});
+    if(data.definition.steps.length<=1)return dialog('Keep at least one step',(body,d)=>{
+      body.append(node('p','A contract needs at least one step. Add another step before removing this one.'));
+      const actions=node('div','','native-dialog-actions');
+      actions.append(button('Got it',()=>d.close()));body.append(actions);
+    });
+    dialog('Remove step?',(body,d)=>{d.querySelector('.native-dialog-close').remove();d.classList.add('step-removal');body.append(node('p','Remove '+target.name+' from this draft? The saved function and original contract stay in the Library. Later steps that use this result will need a new source.'));const actions=node('div','','native-dialog-actions');actions.append(button('Cancel',()=>d.close()),button('Remove step',async()=>{if(owner!==id||fingerprint()!==before||pending||runPending)throw Error('The steps changed. Review them before removing this step.');const next=copy(data.definition);next.steps=next.steps.filter(step=>step.occurrenceId!==occurrenceId);next.sequence=next.sequence.filter(value=>value!==occurrenceId);for(const step of next.steps){for(const [key,source]of Object.entries(step.reads||{}))if(source?.occurrenceId===occurrenceId)delete step.reads[key];for(const key of ['condition','collection'])if(step[key]?.occurrenceId===occurrenceId)step[key]={};}if(next.finalOutput?.occurrenceId===occurrenceId){next.finalOutput={};outputConfirmed=false;}await validateDraft(next);d.close();},'danger'));body.append(actions);});
   }
   async function reorder(id, offset) {
     const d = copy(data.definition), from = d.sequence.indexOf(id), to = from + offset;
@@ -829,7 +838,7 @@ window.FrielWorkflowUI = H => {
     const d = node('dialog', '', 'editor-dialog workflow-dialog'), head = node('h2', title), body = node('div');
     head.id = 'workflow-dialog-' + uid(); d.setAttribute('aria-labelledby', head.id);
     const prior = document.activeElement; d.append(head, body, button('Close', () => d.close(), 'native-dialog-close'));
-    d.addEventListener('close', () => { d.remove();if(prior?.isConnected)prior.focus();else ($(prior?.id)||$('workflow-test-title')||document.querySelector('.shared-inspector-close'))?.focus(); }); document.body.append(d); fill(body, d); d.showModal(); return d;
+    d.addEventListener('close', () => { d.remove();if(prior?.isConnected)prior.focus();else ($(prior?.id)||$('workflow-test-title')||document.querySelector('.shared-inspector-close'))?.focus(); }); document.body.append(d); fill(body, d); FrielDialogs.open(d); return d;
   }
   function inspectBody(body, step, inspection) {
     if (!active || !data) return false;

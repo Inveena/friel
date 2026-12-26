@@ -94,6 +94,7 @@ const VisualStudio=(()=>{
    for(const [k,v] of Object.entries(n))if(v&&typeof v==='object')n[k]=v.kind?value(v):walk(v);
    return n
   }
+  for(const alias of r.aliases||[])alias.expression=value(alias.expression);
   r.set.expression=value(r.set.expression);
   for(const c of r.conditions)if(c.expression.kind!=='exists')c.expression=value(c.expression)
  }
@@ -130,7 +131,7 @@ const VisualStudio=(()=>{
   const previous=d.sequence.slice(0,index).map((key,j)=>{
    const row=get(key),rule=row?.step?.rune,p=rule?.output;
    if(!p||!['observation','function'].includes(row.kind)||p.max!==1)return null;
-   const t=fractionType(rule,p)?"number":Object.keys(K.types).find(t=>{
+   const t=p.type===K.measures.money.id&&K.cash(row.outputUnit)?row.outputUnit:fractionType(rule,p)?"number":Object.keys(K.types).find(t=>{
     const alias=K.measure(t);
     if(alias){
      const a=rule.localTypes?.find(i=>i.id===p.type);
@@ -139,7 +140,7 @@ const VisualStudio=(()=>{
     return p.type===t
    });
    if(!t||(row.outputUnit||'')!==unit(t))return null;
-   return {name:p.name,t,source:result(key,p.id),stepName:row.name,origin:row.kind==='observation'?'Observe':'Determine',position:j+1,scope:row.outputScope||'',optional:p.min===0}
+   return {name:p.name,t,legacyAmount:K.cash(t)&&p.type!==K.measures.money.id,source:result(key,p.id),stepName:row.name,origin:row.kind==='observation'?'Observe':'Determine',position:j+1,scope:row.outputScope||'',optional:p.min===0}
   }).filter(Boolean);
   return {id,d,views:v.steps,previous,row:get(occurrence),index}
  }
@@ -153,13 +154,16 @@ const VisualStudio=(()=>{
   }else d.externalInputs.push(value);
   return {kind:'input',inputId:id}
  }
- function observation(ctx,name,t,scope){
+ function observation(ctx,name,t,description){
   const d=structuredClone(ctx.d),old=ctx.row;
-  const alias=K.measure(t),localTypes=alias?[alias]:[];
+  const scope=old?.outputScope||"";
+  const amount=K.cash(t)&&(!old||old.observation.output.type===K.measures.money.id||old.outputUnit!==t);
+  const alias=amount?K.measures.money:K.measure(t),localTypes=amount?K.measures.moneyTypes():alias?[alias]:[];
   const p={id:old?.observation.inputId||K.id(),type:alias?.id||t,name,min:1,max:1};
   const output={...p,id:old?.observation.output.id||K.id()};
   const step={kind:'observation',occurrenceId:old?.occurrenceId||K.id(),name,observation:{inputs:[p],inputId:p.id,output,localTypes},
    outputUnit:unit(t),inputUnits:{[p.id]:unit(t)},outputScope:scope,inputScopes:{[p.id]:scope},reads:{}};
+  step.scope={...old?.scope,inputDescriptions:{[p.id]:description}};
   step.reads[p.id]=fact(d,step,p,localTypes,unit(t),scope,old?.reads[p.id]);
   if(old){
    for(const target of d.steps)for(const [pid,source] of Object.entries(target.reads)){
@@ -180,7 +184,10 @@ const VisualStudio=(()=>{
   const s=document.s,info=K.inspect(s);
   if(!s.out.trim()||!name.trim())throw Error('Name the function and its output.');
   if(!info.out||info.errors.length||info.holes.length)throw Error(info.errors[0]?.msg||'Complete the rule first.');
-  for(const i of s.inputs)if(i.source)linked(ctx,i);
+  for(const i of s.inputs){
+   delete i.legacyAmount;
+   if(i.source&&linked(ctx,i).legacyAmount)i.legacyAmount=true
+  }
   const rune=K.definition(s),old=ctx?.row;
   const d=ctx&&structuredClone(ctx.d);
   if(ctx)await exactLinks(ctx,d,rune,final,s.inputs);
@@ -195,8 +202,17 @@ const VisualStudio=(()=>{
    const latest=await context(ctx.id,old?.occurrenceId);
    if(latest.d.contentHash!==d.contentHash||latest.d.revision!==d.revision)throw Error('The contract has changed. Save a draft before reopening Design Studio.');
    for(const p of rune.inputs){
-    const i=s.inputs.find(i=>i.id===p.id),u=unit(i?.t),scope=i?.scope||'';
+    const i=s.inputs.find(i=>i.id===p.id),scope=i?.scope||'';
+    const fx=p.type===K.measures.quote.id&&K.features(s).fx.find(n=>n.a[1].id===p.id);
+    const list=K.features(s).lists.find(n=>n.id===p.id);
+    const u=fx?fx.to+' per '+fx.from:unit(i?.t||list?.t);
     step.inputUnits[p.id]=u;step.inputScopes[p.id]=scope;
+    // Keep optional author notes under the stable step port, separate from unit and connection constraints.
+    const description=(i||list)?.description?.trim();
+    if(description){
+     step.scope??={inputDescriptions:{}};
+     step.scope.inputDescriptions[p.id]=description
+    }
     const before=old?.reads?.[p.id];
     if(i?.source){
      const source=linked(ctx,i);
@@ -208,11 +224,20 @@ const VisualStudio=(()=>{
     }
    }
   }
+  step.scope={...step.scope,outputDescription:s.outputDescription?.trim()||''};
+  const calendars=K.features(s).dates;
+  if(calendars.length)step.scope.calendars=Object.fromEntries(calendars.map(n=>[n.id,{
+   start:n.a[0].k==='fixed'?{date:n.a[0].v}:{port:n.a[0].id},exclusions:n.holidays||[]
+  }]));
   step.function=await api('visual-functions',{name,document:JSON.stringify(document),rune});
   if(ctx)await save(ctx,d,step,rune.output.id,final);
-  return step.function
+  return {...step.function,occurrenceId:step.occurrenceId}
  }
  async function save(ctx,d,step,port,final){
+  // Existing results without an automatic marker retain their saved selection.
+  const selected=d.steps.find(x=>x.occurrenceId===d.finalOutput?.occurrenceId);
+  const automatic=!selected||selected.scope?.automaticResult===true;
+  step.scope={...step.scope,automaticResult:ctx.row?ctx.row.scope?.automaticResult===true:automatic};
   if(ctx.row){
    d.steps[d.steps.findIndex(a=>a.occurrenceId===step.occurrenceId)]=step;
    const used=new Set(d.steps.flatMap(s=>Object.values(s.reads||{})).map(src=>src.inputId));
@@ -283,20 +308,40 @@ const VisualStudio=(()=>{
  async function termLabels(model,terms){
   if(!Array.isArray(terms)||!terms.length)return terms;
   const out=terms.slice();
-  const shape=n=>JSON.stringify(n,(k,v)=>k==='nodeId'||k==='id'?undefined:
-   v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(x=>[x,v[x]])):v);
+  // Each translation allocates new alias IDs. Compare the referenced
+  // declarations by position as well as their expressions and the result.
+  function shape(rule){
+   const aliases=rule.aliases||[];
+   const position=new Map(aliases.map((a,i)=>[a.id,i]));
+   return JSON.stringify([aliases,rule.set.expression],(k,v)=>
+    k==='nodeId'||k==='id'?undefined:
+    k==='aliasId'&&position.has(v)?position.get(v):
+    v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(x=>[x,v[x]])):v);
+  }
   for(const row of model?.view?.steps||[]){
    const rule=row.step?.rune,ref=row.function;
    if(!rule||!ref?.functionId||!ref.contentHash)continue;
-   const fixed=out.filter(t=>t.occurrenceId===row.occurrenceId&&t.embedded&&t.origin==='Formula in '+row.name);
+   let fixed=out.filter(t=>t.occurrenceId===row.occurrenceId&&t.embedded&&t.origin==='Formula in '+row.name);
    if(!fixed.length)continue;
    try{
     const saved=await getFunction(ref.functionId);
     if(saved?.reference?.contentHash!==ref.contentHash)continue;
     const s=JSON.parse(saved.document).s;
     const compiled=K.definition(s);
-    if(shape(compiled.set.expression)!==shape(rule.set.expression)||
+    if(shape(compiled)!==shape(rule)||
      compiled.inputs.length!==rule.inputs.length||compiled.inputs.some((f,j)=>f.id!==rule.inputs[j].id||f.type!==rule.inputs[j].type||f.name!==rule.inputs[j].name))continue;
+    // Code literals in the generated unit and quote records are not user
+    // constants. Keep them visible, distinguished from independently fixed terms.
+    if(rule.localTypes.some(t=>t.id===K.measures.money.id)){
+     const constants=[];
+     K.walk(s.root,n=>{if(n.k==='fixed')constants.push(n)});
+     if(!constants.some(n=>n.t==='string'&&K.cash(n.v))){
+      for(const t of out.filter(t=>t.occurrenceId===row.occurrenceId&&t.embedded&&K.cash(t.value))){
+       out[out.indexOf(t)]={...t,name:'Currency',origin:row.name};
+      }
+      fixed=fixed.filter(t=>!K.cash(t.value))
+     }
+    }
     const items=[];
     function describe(n,path=[]){
      if(n.k==='ref')return rule.inputs.find(x=>x.id===n.id).name;

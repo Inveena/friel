@@ -23,7 +23,9 @@ import static org.finos.cdm.author.persistence.NativeCompositionRecords.*;
 
 /** Publishes only the saved source bytes that passed a named run and a human approval. */
 public final class TestedRuneReleases {
-    private static final int MAX_SOURCE = 8 * 1024 * 1024;
+    // Approval policy is separate from the format and validation of an individual replay.
+    private static final String APPROVAL_POLICY = "friel-community-approval/1";
+    private static final int MAX_SOURCE = 128 * 1024 * 1024;
     private static final int MAX_PACKAGE_RECORD = 32 * 1024 * 1024;
     private static final int MAX_JOBS = 24;
 
@@ -119,10 +121,11 @@ public final class TestedRuneReleases {
     }
 
     private ObjectNode assess(String id,JsonNode model,String batchId,boolean published) throws Exception {
-        return assess(id,model,batchId,published,false);
+        return assess(id,model,batchId,published,false,APPROVAL_POLICY);
     }
 
-    private ObjectNode assess(String id,JsonNode model,String batchId,boolean published,boolean historical) throws Exception {
+    private ObjectNode assess(String id,JsonNode model,String batchId,boolean published,boolean historical,String policy) throws Exception {
+        boolean legacy = !APPROVAL_POLICY.equals(policy);
         String version = model.path("definitionHash").asText();
         ObjectNode state = object().put("definitionHash",version).put("flowBasis",model.path("flowBasis").asText())
                 .put("revision",model.path("revision").asInt()).put("name",model.path("name").asText());
@@ -135,11 +138,12 @@ public final class TestedRuneReleases {
                 if(step.has(field))row.set(field,step.path(field));
         }
         ObjectNode approved = published?approval(id,model):null;
-        state.put("policy",ContractTestEvidence.POLICY);
+        state.put("policy",policy).put("coverageAdvisory",!legacy);
         if(!batchId.isEmpty())state.put("batchId",batchId);
         if (approved != null) {
             state.set("approval",approved);
             state.put("policy",approved.path("policy").asText("friel-contract-evidence/1"));
+            state.put("coverageAdvisory",APPROVAL_POLICY.equals(state.path("policy").asText()));
         }
         for (JsonNode run : model.path("runs")) {
             if (!run.has("variationOf") && !run.has("batchId") && !run.path("definitionHash").asText().equals(version)) {
@@ -203,7 +207,14 @@ public final class TestedRuneReleases {
                 if (report.hasNonNull(key)) {
                     JsonNode item=report.path(key);
                     ObjectNode brief=row.putObject(key).put("present",item.path("present").asBoolean());
-                    if (item.path("actual").isValueNode()) brief.set("actual",item.path("actual"));
+                    JsonNode value = item.path("actual");
+                    if (value.isValueNode()) brief.set("actual",value);
+                    else if ("87c21e55-2abe-427d-9ca2-000000000003".equals(value.path("typeId").asText())) {
+                        JsonNode amount=value.at("/fields/87c21e55-2abe-427d-9ca2-000000000004");
+                        String currency=value.at("/fields/87c21e55-2abe-427d-9ca2-000000000005/fields/87c21e55-2abe-427d-9ca2-000000000002").asText();
+                        if(amount.isValueNode() && currency.matches("[A-Z]{3}"))
+                            brief.put("display",currency+" "+amount.asText());
+                    }
                 }
             JsonNode output=report.at("/testSchema/finalContract");
             String unit=output.path("unit").asText();
@@ -259,17 +270,20 @@ public final class TestedRuneReleases {
                 row.put("status",comparison.equals("NEEDS_REVIEW")?"UNVERIFIED":"DIFFERENT");
                 continue;
             }
-            ObjectNode check=admission?object().put("status","NOT_EXECUTED"):status(id,version,testId);
+            ObjectNode check;
+            try { check=admission?object().put("status","NOT_EXECUTED"):status(id,version,testId); }
+            catch(Exception invalid){row.put("status","UNAVAILABLE");continue;}
             String phase=check.path("status").asText();
             if(phase.equals("UNTESTED")&&watching.contains(key(id,version,testId)))phase="QUEUED";
             row.put("rune",phase);
             if(check.has("message"))row.set("message",check.path("message"));
-            if(comparison.equals("NOT_REQUESTED")){
-                row.put("status","EXPLORATORY");
+            if(comparison.equals("NOT_REQUESTED")&&!ContractTestEvidence.reviewable(report)){
+                // Legacy scratch runs are never evidence. A failed check still needs attention.
+                row.put("status",phase.equals("FAILED")?"FAILED":"EXPLORATORY");
                 continue;
             }
-            if(!ContractTestEvidence.qualified(report)){
-                row.put("status","UNVERIFIED").put("message","Confirm an independent expectation and run a new test.");
+            if(!ContractTestEvidence.reviewable(report)){
+                row.put("status","UNVERIFIED").put("message","Review this result and rerun the whole contract.");
                 continue;
             }
             if(sample.has("batchId"))batchIncluded=true;
@@ -297,6 +311,7 @@ public final class TestedRuneReleases {
             if(!historical){
                 for(String field:java.util.List.of("inputHash","expectationHash","expectationRevision","basisHash","comparison","outcome","replacesTest","caseHash"))
                     if(plan.has(field))pin.set(field,plan.path(field));
+                if(plan.has("reviewMode"))pin.set("reviewMode",plan.path("reviewMode"));
                 pin.put("reviewHash",hash(plan.path("review")));
                 if(plan.has("replacesTest")){
                     JsonNode original=tests.recordedBatchReport("composer-workflow",id,plan.path("replacesTest").asText());
@@ -338,7 +353,7 @@ public final class TestedRuneReleases {
                 }
                 var verifiedRows=tests.verifiedRows(id,report);
                 var seen=ContractTestEvidence.witnessed(report,verifiedRows);
-                if (!historical && schema != null && "COMPLETED".equals(run)) {
+                if (legacy && !historical && schema != null && "COMPLETED".equals(run)) {
                     guidanceInputs.add(report.path("inputs"));
                     if (fixedReceipt == null && seen.contains("positive"))
                         fixedReceipt = new FixedTermEvidence.Receipt(check, candidate, report, verifiedRows);
@@ -350,7 +365,7 @@ public final class TestedRuneReleases {
             }catch(Exception invalid){
                 row.put("status","UNAVAILABLE");continue;
             }
-            if(!negative&&!state.has("primaryTest"))state.put("primaryTest",testId);
+            if(!negative && run.equals("COMPLETED") && !state.has("primaryTest"))state.put("primaryTest",testId);
             row.put("proofHash",check.path("contentHash").asText());
             pin.set("proofHash",check.path("contentHash"));
             for(JsonNode alternative:check.path("alternatives")){
@@ -379,6 +394,17 @@ public final class TestedRuneReleases {
             boolean found=covered.contains(path);
             (found ? matched : missing).add(alt.path("name").asText());
         }
+        // Keep compiler safeguards and comparison boundaries out of the author's review.
+        ArrayNode outcomes=state.putArray("authoredOutcomes");
+        for(String path:ContractTestEvidence.keys(checks)){
+            if(!path.startsWith("route/") &&
+               !path.matches("[^/]+/(set|aliases|additions)/.*/((rules|cases)/[0-9]+|otherwise)") &&
+               !path.matches("[^/]+/set/expression/(true|false)"))continue;
+            ObjectNode outcome=outcomes.addObject().put("id",path).put("label",checks.path(path).asText());
+            JsonNode matches=state.path("witnesses").path(path);
+            if(matches.isArray())outcome.set("tests",matches);
+            else outcome.putArray("tests");
+        }
         // Impossibility is established by the binding of this version and a verified
         // replay. It never becomes an observed witness or discharges a route.
         ObjectNode impossible = state.putObject("impossible");
@@ -392,7 +418,7 @@ public final class TestedRuneReleases {
             }
             return state.put("status","APPROVED");
         }
-        if (!historical && schema != null && witnesses.size() < obligations.size()) {
+        if (legacy && !historical && schema != null && witnesses.size() < obligations.size()) {
             ObjectNode details = FixedTermEvidence.explain(schema, model, witnesses, fixedReceipt);
             state.set("fixedChecks", details);
             if (fixedReceipt != null && witnesses.contains("positive") && state.has("primaryTest"))
@@ -409,7 +435,7 @@ public final class TestedRuneReleases {
         for(String obligation:ContractTestEvidence.keys(obligations))
             if(!witnesses.contains(obligation) && !impossible.has(obligation))missing.add(obligations.path(obligation));
         state.put("checkedCases",evidence.size());
-        if (!historical && schema != null && !missing.isEmpty())
+        if (legacy && !historical && schema != null && !missing.isEmpty())
             state.set("testGuidance", TestGuidance.describe(schema, reachable, witnesses, guidanceInputs));
         if(!batchIncluded)return state.put("status","UNVERIFIED");
         for (String problem : java.util.List.of("DIFFERENT","FAILED_RUN","UNVERIFIED","UNAVAILABLE","INCONSISTENT","FAILED","RUNNING","CHECKING","QUEUED","UNTESTED"))
@@ -417,8 +443,9 @@ public final class TestedRuneReleases {
                 return state.put("status",problem).put("testId",row.path("testId").asText());
         if (cases.isEmpty()) return state.put("status","NEW");
         if(evidence.isEmpty())return state.put("status","UNCHECKED");
-        if(!missing.isEmpty()||!state.has("primaryTest"))return state.put("status","MISSING");
-        ObjectNode manifest=object().put("policy",ContractTestEvidence.POLICY).put("definitionHash",version)
+        if(!state.has("primaryTest"))return state.put("status","UNCHECKED");
+        if(legacy && !missing.isEmpty())return state.put("status","MISSING");
+        ObjectNode manifest=object().put("policy",policy).put("definitionHash",version)
                 .put("flowBasis",model.path("flowBasis").asText()).put("revision",model.path("revision").asInt())
                 .put("batchId",batchId).put("sourceHash",source);
         manifest.set("cases",evidence);manifest.set("obligations",obligations);
@@ -561,8 +588,8 @@ public final class TestedRuneReleases {
         }
     }
 
-    // A reviewed download covers the whole saved calculation, including all declared alternatives.
-    private void requireAlternatives(JsonNode model,JsonNode receipts) throws Exception {
+    // Only receipts issued under the earlier policy require all routes.
+    private void requireLegacyAlternatives(JsonNode model,JsonNode receipts) throws Exception {
         java.util.Set<String> verified=new java.util.HashSet<>();
         for(JsonNode r:receipts)for(JsonNode a:r.path("alternatives"))
             verified.add(a.path("occurrenceId").asText()+"/"+a.path("alternativeId").asText());
@@ -590,10 +617,9 @@ public final class TestedRuneReleases {
         ObjectNode selected=logic.requireCurrent(key.id(),key.definition(),basis);
         String batchId=batch?uuid(report.path("batchId").asText()):"";
         ObjectNode decision=assess(id,selected,batchId,false);
-        if("MISSING".equals(decision.path("status").asText()))
-            throw new RuneFunctions.Failure(409,"RUNE-ROUTE","Replay every reachable alternative and required boundary before approving the whole contract.");
         if(!"READY".equals(decision.path("status").asText()))
-            throw new RuneFunctions.Failure(409,"RUNE-EVIDENCE","Check the current version against independent expectations and verify Rune before approving.");
+            throw new RuneFunctions.Failure(409,"RUNE-EVIDENCE","Run a successful whole-contract test, resolve any issues and wait for the generated code to match.");
+        if(!"COMPLETED".equals(report.path("status").asText()))throw conflict();
         if(!decision.path("evidenceHash").equals(request.path("evidenceHash")))throw conflict();
         ArrayNode receipts=JSON.createArrayNode();
         boolean included=false;
@@ -613,12 +639,11 @@ public final class TestedRuneReleases {
             for(JsonNode r:replays)if(!expectedBatch.remove(r.path("testId").asText()))throw conflict();
             if(!expectedBatch.isEmpty())throw conflict();
         }
-        requireAlternatives(selected,receipts);
         validateReplays(id,key.definition(),receipts,proof.path("sourceHash").asText());
         return (ObjectNode) WorkflowSaveRecovery.delegateSave(() -> {
             ObjectNode checked=assess(id,logic.requireCurrent(key.id(),key.definition(),basis),batchId,false);
             if(!checked.path("evidenceHash").equals(request.path("evidenceHash")))throw conflict();
-            Path file = decisionPath(key.id(),key.definition(),basis,selected);
+            Path file = decisionPath(key.id(),key.definition(),basis,selected,true);
             Path lock = file.getParent().resolve(".lock");
             safe(lock);
             Files.createDirectories(file.getParent());
@@ -640,7 +665,7 @@ public final class TestedRuneReleases {
                         .put("bundleHash", proof.path("bundleHash").asText())
                         .put("approvedAt", Instant.now().toString());
                 if (batch && report.has("batchId")) approval.set("batchId",report.path("batchId"));
-                approval.put("policy",ContractTestEvidence.POLICY).put("evidenceHash",checked.path("evidenceHash").asText());
+                approval.put("policy",APPROVAL_POLICY).put("evidenceHash",checked.path("evidenceHash").asText());
                 approval.set("manifest",checked.path("manifest"));
                 if(!receipts.isEmpty())approval.set("verifiedReplays",receipts.deepCopy());
                 approval.set("downloads", proof.path("downloads").deepCopy());
@@ -665,10 +690,13 @@ public final class TestedRuneReleases {
 
     private ObjectNode lookup(String id, JsonNode view) throws Exception {
         String definition = digest(view.path("definitionHash").asText()), basis = digest(view.path("flowBasis").asText());
-        Path file=decisionPath(id,definition,basis,view);
+        Path file=decisionPath(id,definition,basis,view,true);
+        boolean currentPolicy=Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS);
+        if(!currentPolicy)file=decisionPath(id,definition,basis,view,false);
         if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))file=approvalPath(id,definition,basis);
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return null;
         ObjectNode approval = read(file);
+        if(currentPolicy!=APPROVAL_POLICY.equals(approval.path("policy").asText()))throw conflict();
         if (!approval.path("workflowId").asText().equals(id) ||
                 !approval.path("definitionHash").asText().equals(definition) ||
                 !approval.path("flowBasis").asText().equals(basis)) throw conflict();
@@ -677,15 +705,23 @@ public final class TestedRuneReleases {
 
     // A revised independent suite receives its own immutable decision. Old readers
     // continue to resolve only the receipt issued for their original evidence.
-    private Path decisionPath(String id,String definition,String basis,JsonNode view)throws Exception{
+    private Path decisionPath(String id,String definition,String basis,JsonNode view,boolean currentPolicy)throws Exception{
         var named=JSON.createArrayNode();
         for(JsonNode sample:currentCases(view))if(!sample.path("exploratory").asBoolean())named.add(sample.path("id").asText());
         ObjectNode selection=object().put("format",ContractTestScope.VERSION).put("basis",basis);
+        if(currentPolicy)selection.put("policy",APPROVAL_POLICY);
         selection.set("named",named);
         return approvalPath(id,definition,hash(selection));
     }
 
     /** A read-only view of the checked source. No approval, download ticket or generator. */
+    public ObjectNode draftSource(String id,JsonNode request)throws Exception {
+        return exports.draftSource(id,request);
+    }
+    public ContractExports.Download draftZip(String id,JsonNode request)throws Exception {
+        return exports.draftZip(id,request);
+    }
+
     public ObjectNode preview(String id, JsonNode request) throws Exception {
         closed(request,"definitionHash","evidenceHash","batchId");
         String definition=digest(request.path("definitionHash").asText());
@@ -714,7 +750,7 @@ public final class TestedRuneReleases {
         var sources=preview.putArray("sourceFiles");
         for(var entry:candidate.path("sourceFiles")){
             String path=entry.path("path").asText();
-            if(path.endsWith(".rosetta")&&candidate.path("files").path(path).isTextual()){
+            if((path.endsWith(".rosetta")||path.equals("tools/FrielBindings.java")||((path.startsWith("java/")||path.startsWith("support/"))&&path.endsWith(".java")))&&candidate.path("files").path(path).isTextual()){
                 files.set(path,candidate.path("files").get(path));
                 sources.addObject().put("path",path).put("label",entry.path("label").asText(""));
             }
@@ -787,12 +823,29 @@ public final class TestedRuneReleases {
     }
 
     private ObjectNode requireRelease(Check key, ObjectNode approval) throws Exception {
+        String policy=approval.path("policy").asText();
+        boolean modern=APPROVAL_POLICY.equals(policy);
+        ObjectNode current=logic.requireCurrent(key.id(),key.definition(),approval.path("flowBasis").asText());
         if(approval.has("policy")){
-            if(!ContractTestEvidence.POLICY.equals(approval.path("policy").asText()))throw conflict();
-            ObjectNode current=logic.requireCurrent(key.id(),key.definition(),approval.path("flowBasis").asText());
-            ObjectNode checked=assess(key.id(),current,approval.path("batchId").asText(""),false,!approval.path("manifest").has("format"));
-            if(!checked.path("evidenceHash").equals(approval.path("evidenceHash"))
+            if(!modern&&!ContractTestEvidence.POLICY.equals(policy))throw conflict();
+            boolean historical=!approval.path("manifest").has("format");
+            if(modern&&(historical||!approval.path("revision").equals(current.path("revision"))))throw conflict();
+            ObjectNode checked=assess(key.id(),current,approval.path("batchId").asText(""),false,historical,policy);
+            if(!"READY".equals(checked.path("status").asText())
+                ||!checked.path("evidenceHash").equals(approval.path("evidenceHash"))
                 ||!checked.path("manifest").equals(approval.path("manifest")))throw conflict();
+            if(modern){
+                ArrayNode replays=JSON.createArrayNode();
+                for(JsonNode item:checked.path("cases"))if(item.hasNonNull("proofHash"))
+                    replays.add(requiredProof(key(key.id(),key.definition(),item.path("testId").asText())));
+                if(!replays.equals(approval.path("verifiedReplays")) || !checked.at("/manifest/sourceHash").equals(approval.path("sourceHash")))throw conflict();
+            }
+        }else{
+            // Pre-manifest decisions may serve their original cases only.
+            Set<String> original=new java.util.HashSet<>();
+            original.add(key.test());
+            for(JsonNode replay:approval.path("verifiedReplays"))original.add(replay.path("testId").asText());
+            for(JsonNode sample:currentCases(current))if(!original.contains(sample.path("id").asText()))throw conflict();
         }
         ObjectNode proof = requiredProof(key);
         if (!proof.path("contentHash").equals(approval.path("proofHash")) ||
@@ -801,7 +854,7 @@ public final class TestedRuneReleases {
                 !proof.path("bundleHash").equals(approval.path("bundleHash"))) throw conflict();
         ObjectNode report=verifiedReport(key,approval.path("reportHash").asText());
         sameReport(key,proof,report);
-        requireAlternatives(logic.requireCurrent(key.id(),key.definition(),null),approval.path("verifiedReplays"));
+        if(!modern)requireLegacyAlternatives(current,approval.path("verifiedReplays"));
         if(approval.has("verifiedReplays")) validateReplays(key.id(),key.definition(),approval.path("verifiedReplays"),approval.path("sourceHash").asText());
         else if(report.has("batchId")) throw new RuneFunctions.Failure(409,"RUNE-REPLAY","This earlier batch lacks full replay evidence. Review the original approval in history and retest in a new revision.");
         return proof;
@@ -846,7 +899,7 @@ public final class TestedRuneReleases {
             ObjectNode receipt=proof(key);
             if(receipt==null)continue;
             ObjectNode report=tests.recordedBatchReport("composer-workflow",id,key.test());
-            if(!ContractTestEvidence.qualified(report)||!receipt.path("policy").asText().equals(ContractTestEvidence.POLICY)
+            if(!ContractTestEvidence.reviewable(report)||!receipt.path("policy").asText().equals(ContractTestEvidence.POLICY)
                 ||!receipt.path("suiteHash").equals(report.at("/evidencePlan/suiteHash")))continue;
             sameReport(key,receipt,verifiedReport(key,report.path("reportHash").asText()));
             checkedCandidate(key,receipt);

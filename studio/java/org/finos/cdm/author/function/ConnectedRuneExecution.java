@@ -93,7 +93,7 @@ public final class ConnectedRuneExecution {
         }m.put("endOffset",s.length());
     }
     /** Materialise the declared record before a list operation, avoiding wildcard capture in Rune10.10 generated Java. */
-    private void appendListSource(JsonNode source,StringBuilder s,ArrayNode map){JsonNode info=expressionTypes.path(source.path("nodeId").asText()),d=LocalTypes.declaration(emittingLocals,info.path("type").asText());if(d==null||!d.path("kind").asText().equals("record")){append(source,s,map);return;}
+    private void appendListSource(JsonNode source,StringBuilder s,ArrayNode map){JsonNode info=expressionTypes.path(source.path("nodeId").asText()),d=LocalTypes.declaration(emittingLocals,info.path("type").asText());if(d==null||!d.path("kind").asText().equals("record")||LocalTypes.directMoneyInput(source,info,d)){append(source,s,map);return;}
         String item="material_"+source.path("nodeId").asText().replace("-","");s.append("(");append(source,s,map);s.append(" then extract ").append(item).append(" [ ").append(typeName(d.path("id").asText())).append(" { frielPresent: True");boolean first=false;
         for(JsonNode f:d.path("fields")){if(++emittedNodes>8192||s.length()>1048576)throw new IllegalArgumentException("The expanded native source exceeds the bounded generation limit");if(!first)s.append(", ");first=false;s.append(LocalTypes.property(d,f)).append(": (").append(item).append(" -> ").append(symbol("v",f.path("id"))).append(")");}s.append(" } ])");}
     private void appendOperand(JsonNode e,StringBuilder s,ArrayNode map,boolean numeric){boolean widen=numeric&&expressionTypes.path(e.path("nodeId").asText()).path("type").asText().equals("int");if(widen)s.append("(");append(e,s,map);if(widen)s.append(" + 0.0)");}

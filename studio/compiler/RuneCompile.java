@@ -46,6 +46,7 @@ public final class RuneCompile {
         generator.beforeGenerate(proof,output,context);
         generator.doGenerate(proof,output,context);
         generator.afterGenerate(proof,output,context);
+        // INCLUDE_EXACT_ROUNDING
         generator.afterAllGenerate(resources,output,context);
         if(args.length>3) {
             var evidence=org.finos.cdm.author.compiler.GeneratedJavaSourceMap.enrich(Path.of(args[1]),Path.of(args[0]),Path.of(args[3]));

@@ -238,9 +238,12 @@ public final class ExportInvocation {
     private Object invoke(JsonNode values)throws Exception {
         String module=request.path("implementationModule").asText();
         var observer=observeLists();
-        Injector implementation=request.has("conditionTrace")?Guice.createInjector(observer,new AbstractModule(){
+        Class<?> bindings = Class.forName("friel.runtime.FrielBindings");
+            var rounding = (com.google.inject.Module)bindings.getConstructor().newInstance();
+            Injector implementation=request.has("conditionTrace")?Guice.createInjector(rounding,observer,new AbstractModule(){
             @Override protected void configure(){bind(ConditionValidator.class).toInstance(conditionObserver());}
-        }):module.isEmpty()?Guice.createInjector(observer):Guice.createInjector(observer,providedModule(module));
+        }):module.isEmpty()?Guice.createInjector(rounding,observer):Guice.createInjector(rounding,observer,providedModule(module));
+        bindings.getMethod("verify",Injector.class).invoke(null,implementation);
         Object f=implementation.getInstance(Class.forName(request.path("entryClass").asText()));
         if(request.path("directInputs").asBoolean()){
             List<Class<?>> types=new ArrayList<>();

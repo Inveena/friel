@@ -12,31 +12,144 @@ let expectation='value',examples=[],cases=[];
 const V=VisualStudio,params=new URLSearchParams(location.search);
 const contract=params.get('contract'),occurrence=params.get('step'),draftId=params.get('draft'),libraryId=params.get('function');
 let studio=null,sessionKey='',pending=false;
+// Only placed literals belong in the rule, undo history or saved draft.
+const fixedValues=[];
+function storedLists(){
+ const all=[...(s.savedLists||[])];K.walk(s.root,n=>{if(n?.k==='total')all.push(structuredClone(n))});return all
+}
+function decisionRoot(){return {k:'if',a:[K.fresh('eq'),null,null]}}
+function kindMenu(){
+ const k=s.root?.k;
+ const selected=!k?'':k==='if'?'if':[...K.cmp,...K.logic,'not'].includes(k)?'compare':'calculate';
+ return '<select id="ruleType" aria-label="Rule type">'+[['','Choose rule'],['if','Decision'],['calculate','Calculation'],['compare','Comparison']].map(([v,l])=>'<option value="'+v+'" '+(v===selected?'selected':'')+(v?'':' disabled')+'>'+l+'</option>').join('')+'</select>'
+}
+function switchRule(k){
+ const empty=!s.root||JSON.stringify(s.root)===JSON.stringify(decisionRoot())||s.root.a.length&&s.root.a.every(v=>!v);
+ const next=k==='if'?decisionRoot():K.fresh('eq');
+ const replace=()=>{
+  if(k==='calculate'&&!s.inputs.length&&blankRule()&&s.savedLists?.length===1&&s.savedLists[0].aggregate)return combine(s.savedLists[0].id);
+  if(k==='calculate')return dialog('Choose a calculation','<div class="list operations">'+[...K.math,'halfUp','fx','days','total'].map(key=>'<button data-act="calculate" data-k="'+key+'">'+K.labels[key]+'<small>'+e(FrielDialogs.hint[key]||help[key])+'</small></button>').join('')+'</div>');
+  if(k==='if'&&s.root&&K.inspect(s).out==='boolean')next.a[0]=s.root;
+  if(k==='compare'&&s.root?.k==='if'&&s.root.a[0])return change(()=>s.root=s.root.a[0]);
+  change(()=>s.root=next)
+ };
+ if(empty)return replace();
+ dialog('Change rule?','<p>Replace the current rule and keep the inputs. Undo restores the earlier rule.</p>'+actions('Change rule'),replace)
+}
+function names(){
+ for(const [id,key] of [['functionName','name'],['outputName','out'],['outputDescription','outputDescription']]){
+  const input=$('#'+id);
+  input.oninput=()=>{
+   const follow=key==='name'&&(!s.out||s.out===s.name);
+   s[key]=input.value.trim();
+   if(follow)$('#outputName').value=s.out=s.name;
+   invalidate();save()
+  }
+ }
+ $('#ruleType').onchange=ev=>{const k=ev.target.value;render();switchRule(k)}
+}
+function leave(){
+ if(!dirty()&&!pending)return exitEditor();
+ if(pending)return;
+ dialog('Leave Function Builder?','<p>Your changes have not been applied to this contract.</p><div class="list"><button data-act="close">Keep editing</button><button data-act="saveExit">Save draft and leave</button><button data-act="review" class="primary">Apply to contract</button></div>')
+}
+function exitEditor(){
+ try{sessionStorage.removeItem(sessionKey)}catch{}
+ exiting=true;location.assign($('#exit').href)
+}
+let baseline='',exiting=false;
+const fingerprint=()=>JSON.stringify([s,values,cases,expected,expectation]);
+const dirty=()=>contract&&baseline&&baseline!==fingerprint();
+$('#exit').addEventListener('click',ev=>{if(contract){ev.preventDefault();leave()}});
+window.addEventListener('beforeunload',ev=>{if(!exiting&&dirty()){ev.preventDefault();ev.returnValue=''}});
+window.addEventListener('pageshow',ev=>{if(ev.persisted)exiting=false});
+window.addEventListener('popstate',()=>{
+ if(!exiting&&contract&&(dirty()||pending)){history.pushState({editor:true},'',location.href);leave()}
+ else if(contract&&!exiting)history.back()
+});
+function listEditor(p,old,variable=true,initialName='',initialType='number'){
+ const standalone=p===undefined;
+ const id=old?.id||K.id();
+ const choices=standalone?Object.keys(K.types):fits().allowed(p).filter(t=>t==='number'||K.cash(t));
+ let rows=structuredClone(old?.fixedRows||old?.examples||values[id]||[]);
+ const fixed=!!old?.fixedRows||!variable;
+ const method=[['none','Add as entered'],['deduct','Deduct each percentage'],['apply','Multiply by each percentage']];
+ dialog(standalone?(old?'Edit values':'Enter values'):'Sum','<p class="listIntro">'+(standalone?'Save items for a calculation. For example, record each payment in a separate row.':'Enter the items to total, such as a series of payments.')+'</p><div class="listSetup">'+textField('Input name',old?.name||initialName)+types(old?.t||initialType,choices)+
+ '<label class="field">Rows<select name="source"><option value="examples">Variable · enter when running</option><option value="fixed" '+(fixed?'selected':'')+'>Fixed · use every time</option></select></label></div>'+
+ '<details class="adjustment" '+(old&&old.adjust!=='none'?'open':'')+'><summary>Adjust each item by a percentage</summary><label class="field">Calculation<select name="adjust">'+method.map(([v,l])=>'<option value="'+v+'" '+(v===old?.adjust?'selected':'')+'>'+l+'</option>').join('')+'</select></label></details><p id="rowHint"></p><div id="rows"></div><button type="button" id="addItem">＋ Add row</button>'+
+ actions(standalone?'Save values':'Use values',standalone&&old?'<button type="button" data-act="removeList" data-id="'+id+'" class="quiet danger">Remove list</button>':''),fd=>{
+  const name=valid(fd.get('name')),t=fd.get('t'),adjust=fd.get('adjust');
+  if(usedName(name,id))throw Error('Choose a different input name.');
+  if(!choices.includes(t))throw Error('Choose an item type.');
+  captureRows();
+  const permanent=fd.get('source')==='fixed';
+  if(!rows.length&&permanent&&!standalone)throw Error('Add a row before calculating a fixed total.');
+  for(const [v,r] of rows){K.wire(t,v);if(adjust!=='none')K.wire('percent',r)}
+  const n={k:'total',a:[],id,name,t,adjust,...(permanent?{fixedRows:rows}:{examples:rows})};
+  const option=standalone?null:fits().replace(p,n);
+  if(option&&!option.ok)throw Error(option.reason);
+  change(()=>{
+   s.savedLists=(s.savedLists||[]).filter(x=>x.id!==id);
+   if(standalone)s.savedLists.push(n);
+   else s.root=option.root;
+   if(!permanent&&rows.length)values[id]=structuredClone(rows);else delete values[id]
+  })
+ });
+ const form=pop.querySelector('form'),f=form.elements;
+ function captureRows(){
+  rows=[...$('#rows').children].map(line=>[line.querySelector('[name=item]').value,line.querySelector('[name=rate]')?.value??rows[Number(line.querySelector('button').dataset.index)]?.[1]??''])
+ }
+ function paint(){
+  const t=f.t.value,sum=t==='number'||K.cash(t),permanent=f.source.value==='fixed';
+  if(!sum)f.adjust.value='none';
+  f.adjust.closest('details').hidden=!sum||(standalone&&(!old||old.adjust==='none'));
+  $('#rowHint').textContent=(permanent?'Fixed rows. ':'Optional test examples. ')+(standalone?(sum?'Choose Sum in a calculation to use this list.':'Saved with the draft. Only numbers and amounts can be totalled.'):'Each row contributes to one total. Example: 100 + 50 = 150 before adjustments.');
+  $('#rows').innerHTML=rows.map(([v,r],i)=>'<div class="itemRow"><label>'+ (i+1)+' · '+e(t==='percent'?'%':K.types[t])+field(t,v,'name="item" required')+'</label>'+(f.adjust.value!=='none'?'<label>Rate %'+field('percent',r,'name="rate" required')+'</label>':'')+
+   ['↑','↓','×'].map((c,j)=>'<button type="button" aria-label="'+['Move up','Move down','Remove'][j]+' row '+(i+1)+'" data-index="'+i+'" data-move="'+j+'" '+(j===0&&!i||j===1&&i===rows.length-1?'disabled':'')+'>'+c+'</button>').join('')+'</div>').join('');
+  $('#addItem').disabled=rows.length>=500
+ }
+ $('#addItem').onclick=()=>{captureRows();rows.push(['','']);paint();$('#rows').lastChild.querySelector('[name=item]').focus()};
+ $('#rows').onclick=ev=>{
+  const b=ev.target.closest('[data-move]');if(!b)return;
+  captureRows();const i=+b.dataset.index,j=+b.dataset.move;
+  const row=rows.splice(i,1)[0];if(j!==2)rows.splice(j?i+1:i-1,0,row);paint()
+ };
+ let priorType=f.t.value;
+ f.t.onchange=()=>{
+  captureRows();
+  const relabel=K.cash(priorType)&&K.cash(f.t.value);
+  if(!relabel)rows=rows.map(()=>['','']);
+  priorType=f.t.value;
+  paint();
+  if(relabel&&rows.length)$('#rowHint').textContent='Currency changed. Check the amounts. No conversion was applied.'
+ };
+ f.adjust.onchange=f.source.onchange=()=>{captureRows();paint()};paint()
+}
 function addInput(){
- const earlier=studio&&studio.index>0?'<button data-act="previous">Previous results<small>Use a value recorded or calculated in an earlier step.</small></button>':'';
- dialog('Add input','<div class="list"><button data-act="newInput">New input<small>Supply a value when you run the '+(contract?'contract':'function')+'.</small></button>'+earlier+'<button data-act="fixedInput">Fixed value<small>Use the same value each time.</small></button></div>')
+ const earlier=studio&&studio.index>0?'<button data-act="previous">Existing value<small>Use a value recorded or calculated in an earlier step.</small></button>':'';
+ dialog('Add input','<div class="list"><button data-act="newInput">Variable value<small>Enter a value each time the '+(contract?'contract':'function')+' runs.</small></button>'+earlier+'<button data-act="fixedInput">Fixed value<small>Add a value to the sidebar for later.</small></button></div>')
 }
 function previousResults(){
  const entries=studio.previous.map((i,j)=>{
   const already=s.inputs.some(x=>x.source?.occurrenceId===i.source.occurrenceId);
   return '<button data-act="connect" data-i="'+j+'" '+(already?'disabled':'')+'>'+e(i.name)+' · '+e(K.types[i.t])+'<small>Step '+i.position+' · '+i.origin+' · '+e(i.stepName)+(i.scope?' · '+e(i.scope):'')+(i.optional?' · May be absent':'')+(already?' · Added':'')+'</small></button>'
  });
- dialog('Previous results',entries.length?'<div class="list">'+entries.join('')+'</div>':'<p>No earlier step produces a value this editor can use.</p>')
+ dialog('Existing value',entries.length?'<div class="list">'+entries.join('')+'</div>':'<p>No earlier step produces a value this editor can use.</p>')
 }
  function usedName(name,except){
   return [...s.inputs,...K.features(s).lists,...(s.savedLists||[])].some(x=>x.id!==except&&x.name.toLowerCase()===name.toLowerCase())
  }
- function localName(input,existing){
+ function localName(input,existing,path){
   const origin=input.sourceName||input.name;
   const suggested=existing?input.name:origin.slice(0,54)+' (step '+input.position+')';
   dialog(existing?'Edit linked input':'Distinguish this input',
    '<p>'+e(origin)+' · Step '+Number(input.position)+' · '+e(input.stepName)+(input.scope?' · '+e(input.scope):'')+'</p>'+
    '<p>'+(existing?'':'This function already uses that name. ')+'This label applies only to this function. The link stays the same.</p>'+
-   textField('Name in this function',suggested)+actions(existing?'Save':'Add input',existing?'<button type="button" class="quiet danger" data-act="removeInput" data-id="'+e(input.id)+'">Remove input</button>':''),
+   textField('Name in this function',suggested)+descriptionField(input)+actions(existing?'Save':'Add input',existing?'<button type="button" class="quiet danger" data-act="removeInput" data-id="'+e(input.id)+'">Remove input</button>':''),
    fd=>{
     const name=valid(fd.get('name'));
     if(usedName(name,input.id))throw Error('Choose a different name for this input.');
-    change(()=>{if(!existing)s.inputs.push(input);input.name=name;input.sourceName=origin})
+    change(()=>{if(!existing)s.inputs.push(input);input.name=name;input.description=fd.get('description').trim();input.sourceName=origin;if(path!==undefined)K.put(s,path,{k:'ref',id:input.id,a:[]})})
    })
  }
  function connect(j){
@@ -48,17 +161,19 @@ function previousResults(){
  }
 function review(){
  const info=K.inspect(s),why=issue(info);
- if(why)return message(why);
+ if(why){pop.close();mode='build';render();page.querySelector('.drop,#outputName')?.focus();return message(why)}
  if(!s.out)return dialog('Output name',textField('Output name','')+actions('Continue'),fd=>{const v=valid(fd.get('name'));change(()=>s.out=v);review()});
  const spec=K.features(s);
- const list=[...s.inputs.filter(i=>info.used.has(i.id)),...spec.lists].map(i=>'<li>'+e(i.name)+'<small>'+(spec.optional.has(i.id)?'Only if used · ':'')+(i.source?'Step '+Number(i.position)+' · '+e(i.stepName):'You supply this value')+'</small></li>').join('');
+ const list=[...s.inputs.filter(i=>info.used.has(i.id)),...spec.lists].map(i=>'<li>'+e(i.name)+'<small>'+(spec.optional.has(i.id)?'Only if used · ':'')+(i.source?'Step '+Number(i.position)+' · '+e(i.stepName):i.k==='total'?'Multiple values · '+e(K.types[i.t]):'You supply this value')+'</small></li>').join('');
  const other=studio?.d.finalOutput?.occurrenceId;
- const kept=studio?.previous.find(i=>i.source.occurrenceId===other)?.name||studio?.d.steps.find(i=>i.occurrenceId===other)?.name||'the current result';
- const final=studio&&(!other||other===occurrence);
+ const selected=studio?.d.steps.find(x=>x.occurrenceId===other);
+ const final=studio&&(!other||other===occurrence||(!studio.row&&selected?.scope?.automaticResult===true));
+ const prior=studio?.row?.step?.rune;
+ const upgrade=prior?.localTypes?.some(d=>d.kind==='typeAlias'&&Object.keys(K.types).some(t=>K.cash(t)&&K.measure(t).id===d.id));
  const action=studio?'Apply to contract':libraryId?'Save as new function':'Save function';
  dialog(action,textField('Function name',s.name||s.out)+
+  (upgrade?'<p>This version will store amounts with their currencies. Previous versions and test results stay unchanged.</p>':'')+
   '<div class="apply-preview"><strong>'+e(s.out)+'</strong><p>'+words(s.root)+'</p>'+(list?'<ul>'+list+'</ul>':'')+'</div>'+
-  (studio?(final?'<p>This step supplies the contract result.</p>':'<label class="select-result"><input type="checkbox" name="final"> Use '+e(s.out)+' as the contract result instead of '+e(kept)+'</label>'):'')+
   actions(action),async fd=>{
    if(pending)return;
    const name=fd.get('name').trim();
@@ -67,9 +182,9 @@ function review(){
    try{
     const rule={...s,name,outputId:studio?.row?.step.rune.output.id||K.id()};
     const doc={version:4,s:rule,values:capture(),cases,expectation,expected};
-    await V.publish(studio,doc,name,final||fd.has('final'));
-    sessionStorage.removeItem(sessionKey);
-    location.assign(contract?V.studio(contract):'/?desk=functions')
+    const published=await V.publish(studio,doc,name,final);
+    exiting=true;try{sessionStorage.removeItem(sessionKey)}catch{}
+    location.assign(contract?V.studio(contract)+'&workflowStep='+published.occurrenceId:'/?desk=functions')
    }catch(e){pop.querySelector('.error').textContent=e.message;pending=false;pop.inert=false}
   })
 }
@@ -90,7 +205,6 @@ async function loadEditor(){
   const item=await V.getFunction(ref?.functionId||libraryId);
   if(!item.document||ref&&item.reference.contentHash!==ref.contentHash)throw Error('This version has changed. Reopen it in Design Studio.');
   loaded=JSON.parse(item.document);
-  if(libraryId&&!ref&&item.libraryName)loaded.s.name=item.libraryName;
   if(!contract)for(const i of loaded.s.inputs)if(i.source)Object.assign(i,{source:undefined,sourceName:undefined,scope:undefined,stepName:undefined,origin:undefined,position:undefined,optional:undefined});
  }
  if(loaded){
@@ -112,8 +226,12 @@ async function loadEditor(){
    s.name=studio.row.name
   }
  }
+ if(!loaded)s.root=decisionRoot();
+ baseline=fingerprint();
+ $('#publish').textContent=contract?'Apply to contract':libraryId?'Save as new function':'Save function';
+ if(contract&&!history.state?.editor)history.pushState({editor:true},'',location.href);
  sessionKey='friel.visual.04.'+[contract,occurrence,draftId,libraryId,studio?.d.revision].join('.');
- const prior=JSON.parse(sessionStorage.getItem(sessionKey)||'null');
+ let prior;try{prior=JSON.parse(sessionStorage.getItem(sessionKey)||'null')}catch{prior=null}
  if(prior?.s){
   validateDraft({...prior,version:4});
   ({s,values,undo,redo,expected,expectation,examples,cases,mode}=prior)
@@ -125,7 +243,7 @@ async function loadEditor(){
 const name=id=>s.inputs.find(x=>x.id===id)?.name||'Missing input';
 const dateWords={gt:'after',ge:'on or after',lt:'before',le:'on or before',eq:'on',ne:'not on'};
 const dateComparison=n=>K.cmp.includes(n.k)&&n.a.some(x=>x&&K.inspect({...s,root:x}).out==='date');
-const label=n=>n.k==='total'?'Total of '+n.name:n.k==='fx'?n.from+' → '+n.to:dateComparison(n)?dateWords[n.k]:n.k==='ref'?name(n.id):n.k==='fixed'?K.display(n.t,n.v):K.labels[n.k];
+const label=n=>n.k==='total'?operationName(n)+' of '+n.name+(n.fixedRows?' · '+n.fixedRows.length+' fixed rows':''):n.k==='fx'?n.from+' → '+n.to:dateComparison(n)?dateWords[n.k]:n.k==='ref'?name(n.id):n.k==='fixed'?K.display(n.t,n.v):K.labels[n.k];
 const message=m=>{clearTimeout(timer);$('#notice').textContent=m;timer=setTimeout(()=>$('#notice').textContent='',3500)};
 function save(){
  try{
@@ -145,9 +263,14 @@ function roundLabel(n){
  if(unit&&n.basis==='ask')return 'Choose rounding';
  return (unit?'Round '+unit:'Round')+' to '+n.scale+(n.scale==='1'?' place':' places')
 }
-function change(action){
- const before=structuredClone(s),pendingChoice=unresolved();
- action();undo.push(before);if(undo.length>100)undo.shift();redo=[];pop.close();refresh();
+function change(action,{removeId,withSamples=false}={}){
+ const before=withSamples?snapshot():structuredClone(s),pendingChoice=unresolved();
+ const repeated=K.features(s).lists.filter(n=>n.aggregate);
+ action();
+ // Replacing a calculation should leave its declared inputs in the left panel.
+ const remaining=new Set([...s.inputs,...(s.savedLists||[]),...K.features(s).lists].map(x=>x.id));
+ for(const item of repeated)if(item.id!==removeId&&!remaining.has(item.id))(s.savedLists??=[]).push(item);
+ undo.push(before);if(undo.length>100)undo.shift();redo=[];pop.close();refresh();
  const path=unresolved();
  if(path!==undefined&&pendingChoice===undefined)roundDialog(path)
 }
@@ -159,20 +282,53 @@ function historyStep(a,b){
  b.push(snapshot());invalidate();results.clear();
  ({s,cases,values,expected,expectation,examples=[]}=prior);mode='build';render();save()
 }
-function pickRow(k,title='',wide=false){
- const logic=K.cmp.includes(k)||['compare','if','not','or','and'].includes(k);
- const sig=({add:'+',subtract:'−',multiply:'×',divide:'÷',compare:'≷',if:'⑂'})[k];
- return '<button class="piece '+(logic?'logic ':'')+(wide?'wide':'')+'" data-pick="'+k+'">'+grip+(sig?'<b aria-hidden="true">'+sig+'</b>':'')+e(title||K.labels[k])+'</button>'
+function showExamples(){
+ dialog('Try an example','<p>Use sample inputs and an editable rule. Undo brings your current work back.</p><div class="list">'+
+  [['credit','Credit Support Amount','Return the amount above the balance, or zero.'],['test','Check a value','Return Yes if a number equals 10.'],['sum','Total payments','Add three payments to get one total.']].map(([id,title,desc])=>'<button data-act="example" data-id="'+id+'">'+title+'<small>'+desc+'</small></button>').join('')+'</div>')
 }
-const pieces=()=>'<div class="grid">'+pickRow('if','If / then / otherwise',true)+pickRow('compare','Compare',true)+pickRow('and')+pickRow('or')+'</div><div class="eyebrow">Calculation</div><div class="grid">'+K.math.slice(0,4).map(k=>pickRow(k)).join('')+pickRow('fixed','Fixed value',true)+'</div><details id="more" '+(more?'open':'')+'><summary>More blocks</summary><div class="grid">'+['min','max','halfUp','not','fx','days','total'].map((k,i)=>pickRow(k,'',i>3)).join('')+'</div></details>';
+function useExample(id){
+ const next=K.blank(),data={};
+ const variable=(name,t,v)=>{
+  const input={id:K.id(),name,t};next.inputs.push(input);data[input.id]=v;
+  return {k:'ref',id:input.id,a:[]}
+ };
+ const fixed=(t,v)=>({k:'fixed',t,v,a:[]});
+ if(id==='credit'){
+  next.name=next.out='Credit Support Amount';
+  const a=variable('Exposure','GBP','12500'),b=variable('Credit Support Balance','GBP','10000');
+  next.root={k:'if',a:[{k:'gt',a:[a,b]},{k:'subtract',a:[{...a},{...b}]},fixed('GBP','0')]}
+ }else if(id==='sum'){
+  next.name=next.out='Total payments';
+  const key=K.id();data[key]=[['12500',''],['7000',''],['500','']];
+  next.root={k:'total',id:key,t:'GBP',adjust:'none',a:[],name:'Payments'}
+ }else{
+  next.name=next.out='Equals ten';
+  next.root={k:'if',a:[{k:'eq',a:[variable('Value 1','number','10'),fixed('number','10')]},fixed('boolean','true'),fixed('boolean','false')]}
+ }
+ undo.push(snapshot());redo=[];s=next;values=data;cases=[];examples=[];pop.close();refresh()
+}
+const operationName=n=>({min:'Minimum',max:'Maximum',sum:'Sum'})[n.aggregate||'sum'];
+function manyInput(i){
+ if(!i.aggregate)return '<div class="ins"><button class="piece fact" data-act="editList" data-id="'+i.id+'">'+e(i.name)+' · '+e(K.types[i.t])+pencil+'</button></div>';
+ return '<div class="ins"><button class="piece fact" data-act="useMany" data-id="'+i.id+'"><span><strong>'+e(i.name)+'</strong><small>'+e(K.types[i.t])+' · Multiple values</small></span></button><button class="icon" aria-label="Edit '+e(i.name)+'" data-act="editMany" data-id="'+i.id+'">'+pencil+'</button></div>'
+}
 function toolbox(){
- return '<aside><section id="inputs"><h2>Inputs</h2><div class="inputList">'+s.inputs.map(i=>'<div class="ins"><button class="piece fact" data-pick="ref:'+i.id+'">'+grip+'<span><strong>'+e(i.name)+'</strong><small>'+K.types[i.t]+(i.source?' · Step '+Number(i.position):'')+'</small></span></button><button class="icon"  aria-label="Edit '+e(i.name)+'" data-act="input" data-id="'+i.id+'">'+pencil+'</button></div>').join('')+(s.savedLists||[]).map(i=>'<button class="piece fact" data-pick="saved:'+i.id+'">'+grip+'<span><strong>'+e(i.name)+'</strong><small>List · '+K.types[i.t]+'</small></span></button>').join('')+'</div><button class="add" data-act="input">＋ Add input</button></section><h2>Building blocks</h2><div class="eyebrow">Conditions</div>'+pieces()+'</aside>'
+ const used=K.inspect(s).used;
+ const earlier=studio?.previous||[];
+ const links=earlier.map((x,j)=>{
+  const current=s.inputs.find(i=>i.source?.occurrenceId===x.source.occurrenceId);
+  if(current)return '';
+  return '<button type="button" class="piece fact available" data-act="insertEarlier" data-i="'+j+'"><span><strong>'+e(x.name)+'</strong><small>'+e(K.types[x.t])+' · Step '+x.position+'</small></span></button>'
+ }).join('');
+
+ return '<aside><section id="inputs"><details open><summary>Inputs</summary><div class="inputList">'+(earlier.length?'<h3>From earlier steps</h3>'+links:'')+[...s.inputs].sort((a,b)=>Number(!!b.source)-Number(!!a.source)).map((i,index,items)=>(earlier.length&&!i.source&&(!index||items[index-1].source)?'<h3>This function</h3>':'')+'<div class="ins"><button class="piece fact" data-pick="ref:'+i.id+'">'+grip+'<span><strong>'+e(i.name)+'</strong><small>'+K.types[i.t]+(i.source?' · Step '+Number(i.position)+(used.has(i.id)?' · In use':''):'')+'</small></span></button><button class="icon"  aria-label="Edit '+e(i.name)+'" data-act="input" data-id="'+i.id+'">'+pencil+'</button></div>').join('')+storedLists().filter(i=>i.aggregate||s.savedLists?.some(x=>x.id===i.id)).map(manyInput).join('')+
+  fixedValues.map(({t,v},i)=>'<div class="ins"><button type="button" class="piece fact" data-pick="literal:'+i+'">'+grip+'<span><strong>'+e(K.display(t,v))+'</strong><small>Fixed · '+e(K.types[t])+'</small></span></button></div>').join('')+'</div><button class="add" data-act="input">＋ Add input</button></details></section></aside>'
 }
 function advice(){
  dialog('Guide',`<div class="guide">
- <p><b>Building a rule</b> Click a block or drag it into a highlighted space. Use an input for a value that can change, or Fixed value for one that stays the same.</p>
- <p><b>Conditions</b> Drop an input on If and choose a comparison, such as Visits equals 5. Choose the result for Then and for Otherwise. Use No result if a branch should return nothing.</p>
- <p><b>Amounts</b> Convert currency uses a positive rate quoted in the new currency per unit of the original. List total can apply a separate percentage to each row.</p>
+ <p><b>Building a rule</b> Choose Decision, Comparison or Calculation. Select an empty space to fill it. More operations adds a calculation inside that space. Use an input for a value that can change, or Fixed value for one that stays the same. Drag a fixed value from the sidebar or choose it in the rule. Only values placed in the rule are saved.</p>
+ <p><b>Conditions</b> Choose two values and a comparison on the If row, such as Visits equals 5. Then and Otherwise return values of the same type. For example, if A > B, return Yes, otherwise return No. You can also return a comparison or a nested decision. Equals compares values. Inputs never change. Use No result if a branch should return nothing.</p>
+ <p><b>Amounts</b> Convert currency uses a positive rate quoted in the new currency per unit of the original. Choose Multiple values for an amount or number supplied more than once. Sum adds the values. Minimum and Maximum return the lowest or highest value.</p>
  <p><b>Deadlines</b> Add business days counts from the next weekday, excluding the dates you specify. For other calendars, supply an agreed date.</p>
  <p><b>Precision</b> A numeric fraction can feed a later product without rounding. A final decimal result must be exact unless your terms specify rounding. For percentages, choose whether to round the displayed percentage or the decimal rate. Halfway values round away from zero.</p>
  <p><b>Saving work</b> Use Save draft to keep a copy in Library → Functions. Reopen it and run the test again to verify the result. ${contract?'Apply to contract updates the step in Design Studio.':'Save function adds the finished rule to Functions.'}</p></div>`)
@@ -192,36 +348,73 @@ function predicateSlot(p){
 function conditionChooser(p,dest){
  const check=fits(),ops=check.pick(p,'compare').choices||[];
  const signs=ops.map(k=>'<button data-act="operator" data-path="'+p+'" data-k="'+k+'" aria-label="'+e(K.labels[k])+'">'+e(K.sign[k])+'</button>').join('');
- return '<div class="predicate"><button class="drop condition" data-act="slot"'+dest+'>＋ Add condition</button>'+(signs?'<div class="signs" role="group" aria-label="Compare values">'+signs+'</div>':'')+'</div>'
+ return '<div class="predicate"><button class="drop condition" data-act="slot"'+dest+'>Choose Yes / No</button>'+(signs?'<div class="signs" role="group" aria-label="Compare values">'+signs+'</div>':'')+'</div>'
+}
+function booleanResults(p,check){
+ if(!check.replace(p,{k:'fixed',t:'boolean',v:'true',a:[]}).ok)return '';
+ const branch=p.endsWith('1')?'Then':'Otherwise';
+ return '<div class="booleanResults" role="group" aria-label="'+branch+' · Yes / No (Boolean)"><span>Yes / No (Boolean)</span>'+
+  ['true','false'].map(v=>'<button type="button" data-act="answer" data-path="'+p+'" data-answer="'+v+'">'+K.display('boolean',v)+'</button>').join('')+'</div>'
+}
+function resultChooser(p,dest){
+ const check=fits();
+ const answers=booleanResults(p,check);
+ const absent=check.pick(p,'empty').ok?'<button class="quiet" data-act="absent" data-path="'+p+'">No result</button>':'';
+ return '<div class="row outcomes"><button class="drop" data-act="slot"'+dest+'>Choose result</button>'+answers+absent+'</div>'
+}
+function comparisonPosition(p){
+ const parent=p?K.at(s,p.slice(0,-1)):null;
+ return parent&&K.cmp.includes(parent.k)?(p.endsWith('0')?'First value':'Second value')+' · '+K.labels[parent.k]:''
+}
+function positionHint(p){
+ const position=comparisonPosition(p);
+ return position?'<p class="position" id="operand-position">'+e(position)+'</p>':''
 }
 function draw(n,p='',hint='Choose an input or fixed value'){
  const dest=' data-drop="'+p+'"',src=' data-from="'+p+'" data-act="node"';
  if(!n&&predicateSlot(p))return conditionChooser(p,dest);
- if(!n&&hint==='Result'&&fits().pick(p,'empty').ok)return '<div class="row"><button class="drop" data-act="slot"'+dest+'>+ Result</button><button class="quiet" data-act="absent" data-path="'+p+'">No result</button></div>';
- if(!n)return '<button class="drop" data-act="slot"'+dest+'>'+(p?'+ '+hint:icon('M12 4v16M4 12h16')+'Drop a block here<small>or click to choose</small>')+'</button>';
- if(!n.a.length)return '<button class="token '+(n.k==='fixed'?'const':'')+'"'+src+dest+'>'+e(label(n))+'</button>';
+ if(!n&&hint==='Result')return resultChooser(p,dest);
+ if(!n)return '<button class="drop" data-act="slot" aria-label="'+e(hint)+'"'+dest+'>'+(p?'Choose value ＋':icon('M12 4v16M4 12h16')+'Drop a block here<small>or click to choose</small>')+'</button>';
+ if(n.k==='total'){
+  if(n.aggregate)return '<div class="row"><button class="token" data-act="useMany" data-id="'+n.id+'">'+operationName(n)+' ▾</button><button class="piece fact"'+src+dest+'>'+e(n.name)+'</button></div>';
+  const rows=n.fixedRows||values[n.id]||n.examples||[];
+  const items=rows.slice(0,5).map(([v,r])=>v?e(v)+(n.adjust==='none'?'':n.adjust==='apply'?' × '+e(r)+'%':' less '+e(r)+'%'):'…').join(' + ');
+  return '<div class="flowList"><button class="token"'+src+dest+'>'+e(label(n))+'</button><small>'+e(K.types[n.t])+' · '+(n.fixedRows?'Fixed':items?'Example':'Enter rows when testing')+(items?' · '+items+(rows.length>5?' …':''):'')+'</small></div>'
+ }
+ if(!n.a.length){
+  const position=comparisonPosition(p);
+  const accessible=position?' aria-label="'+e(label(n)+' · '+position)+'"':'';
+  return '<button class="token '+(n.k==='fixed'?'const':'')+'"'+src+dest+accessible+'>'+e(label(n))+'</button>'
+ }
  const k=n.k,decision=k==='if',bool=K.cmp.includes(k)||K.logic.includes(k)||k==='not';
  const expr='<div class="expr '+(decision?'decision':bool?'boolean':'')+'"'+dest+'>';
- const handle='<button class="handle '+(bool?'boolean':'')+'"'+src+' aria-label="Edit '+e(k==='halfUp'?roundLabel(n):label(n))+'">'+grip+(decision?'If':k==='halfUp'?e(roundLabel(n)):k==='fx'||dateComparison(n)?e(label(n)):K.sign[k]&&K.sign[k].length===1?e(K.sign[k])+' '+K.labels[k]:K.labels[k])+'</button>';
+ let handle='<button class="handle '+(bool?'boolean':'')+'"'+src+' aria-label="Edit '+e(k==='halfUp'?roundLabel(n):label(n))+'">'+grip+(decision?'If':k==='halfUp'?e(roundLabel(n)):k==='fx'||dateComparison(n)?e(label(n)):K.sign[k]&&K.sign[k].length===1?e(K.sign[k])+' '+K.labels[k]:K.labels[k])+'</button>';
+ if(K.cmp.includes(k)){
+  const alternatives=K.cmp.filter(key=>key===k||fits().replace(p,{...n,k:key}).ok);
+  handle='<select aria-label="Comparison" class="signPicker" data-compare="'+p+'">'+alternatives.map(key=>'<option value="'+key+'" '+(key===k?'selected':'')+'>'+K.sign[key]+' '+e(dateComparison(n)?dateWords[key]:K.labels[key])+'</option>').join('')+'</select>'
+ }
  if(k==='fx'||k==='days'){
   const fx=k==='fx';
   return expr+'<div class="sides">'+handle+'<small>'+e(fx?n.to+' per '+n.from:'Weekdays only · '+n.holidays.length+' excluded dates')+'</small></div><div class="operator">'+draw(n.a[0],p+'0',fx?n.from+' amount':'Start date')+'<span>'+(fx?'×':'plus')+'</span>'+draw(n.a[1],p+'1',fx?'Exchange rate':'Business days')+'</div></div>'
  }
- if(decision)return expr+n.a.map((v,i)=>{
-  const branch=p+i;
-  let child=draw(v,branch,i?'Result':'Condition');
-  if(!i&&v&&!K.inspect({...s,root:v}).holes.length&&['and','or'].some(k=>fits().pick(branch,k).ok))
-   child='<div class="clause">'+child+'<button class="quiet join" data-act="join" data-path="'+branch+'">＋ Add condition</button></div>';
-  return '<div class="arm">'+(i?'<span class="lead">'+(i===1?'Then':'Otherwise')+'</span>':handle)+child+'</div>'
- }).join('')+'</div>';
- const left=draw(n.a[0],p+'0');
+ if(decision){
+  const remove=p?'<button class="quiet danger removeDecision" data-act="removeDecision" data-path="'+p+'">Remove decision</button>':'';
+  return expr+remove+n.a.map((v,i)=>{
+   const branch=p+i;
+   let child=draw(v,branch,i?'Result':'Condition');
+   if(!i&&v&&!K.inspect({...s,root:v}).holes.length&&['and','or'].some(k=>fits().pick(branch,k).ok))
+    child='<div class="clause">'+child+'<button class="quiet join" data-act="join" data-path="'+branch+'">＋ Add condition</button></div>';
+   return '<div class="arm">'+(i?'<span class="lead">'+(i===1?'Then':'Otherwise')+'</span>':handle)+child+'</div>'
+  }).join('')+'</div>'
+ }
+ const left=draw(n.a[0],p+'0',K.cmp.includes(k)?'First value':undefined);
  if(K.logic.includes(k))return expr+'<div class="clauses">'+left+handle+draw(n.a[1],p+'1')+'</div></div>';
- return expr+'<div class="operator">'+(n.a.length===1?handle+left:left+handle+draw(n.a[1],p+'1'))+'</div></div>' 
+ return expr+'<div class="operator">'+(n.a.length===1?handle+left:left+handle+draw(n.a[1],p+'1',K.cmp.includes(k)?'Compare with':undefined)+(K.cmp.includes(k)?'<button class="quiet" aria-label="Edit comparison" data-act="node" data-from="'+p+'">•••</button>':''))+'</div></div>'
 }
 function words(n){
  if(!n)return '<em>…</em>';
  const [a,b,c]=n.a.map(words);
- if(n.k==='total')return 'total of '+e(n.name)+(n.adjust==='deduct'?' after subtracting each row’s percentage':n.adjust==='apply'?' after applying each row’s percentage':'');
+ if(n.k==='total')return operationName(n)+' of '+e(n.name)+(n.fixedRows?' ('+n.fixedRows.map(([v,r])=>e(K.display(n.t,v))+(n.adjust==='none'?'':' at '+e(r)+'%')).join(', ')+')':'')+(n.adjust==='deduct'?' after subtracting each row’s percentage':n.adjust==='apply'?' after applying each row’s percentage':'');
  if(!n.a.length)return e(label(n));
  if(n.k==='fx')return 'convert '+a+' from '+n.from+' to '+n.to+' at '+b+' '+n.to+' per '+n.from;
  if(n.k==='days'){
@@ -231,7 +424,10 @@ function words(n){
 
  }
  if(dateComparison(n))return a+' is <b>'+label(n)+'</b> '+b;
- if(n.k==='if')return '<section><b>If</b> '+a+'<br><b>Then</b> '+b+'<br><b>Otherwise</b> '+c+'</section>';
+ if(n.k==='if'){
+  const outcome=(v,text)=>v?.k==='if'?text:v?.k==='empty'?'return no result':'return '+text;
+  return '<section><b>If</b> '+a+'<br><b>Then</b> '+outcome(n.a[1],b)+'<br><b>Otherwise</b> '+outcome(n.a[2],c)+'</section>'
+ }
  if(n.k==='halfUp'){
   const rate=percentRound(n);
   if(rate&&n.basis==='ask')return 'Choose how to round '+a;
@@ -253,15 +449,16 @@ function issue(info){
  if(!s.root)return 'Add a block to start your rule.';
  if(info.holes.length){
   const p=info.holes[0],parent=p&&K.at(s,p.slice(0,-1));
-  if(predicateSlot(p))return 'Choose a comparison sign or use a Yes / No input.';
+  if(predicateSlot(p))return 'Compare two values (for example, A > B) or use a Yes / No input on its own.';
   if(K.cmp.includes(parent?.k))return p.endsWith('0')?'Choose what to compare.':'Choose the value to compare it with.';
   if(parent?.k==='if'){
    const ts=fits().allowed(p);
-   if(ts.length===1)return 'Choose '+Placement.word(ts[0])+' for '+(p.endsWith('1')?'Then':'Otherwise')+'.'
+   const branch=p.endsWith('1')?'Then':'Otherwise';
+   return ts.length===1?'Choose '+Placement.word(ts[0])+' for '+branch+'.':'Choose what '+branch+' returns. A comparison returns Yes or No.'
   }
  }
  if(info.holes.length)return 'Choose '+info.holes.length+' more value'+(info.holes.length===1?'':'s')+' to complete this rule.';
- if(unresolved()!==undefined)return 'Select Choose rounding to confirm how to round the percentage.';
+ if(unresolved()!==undefined)return 'Choose rounding to confirm how to round the percentage.';
  const problem=K.capacity(s,info);if(problem)return problem;
  if([...s.inputs,...K.features(s).lists,...(s.savedLists||[])].some(i=>i.name.toLowerCase()===(s.out||'Result').toLowerCase()))return 'Give the output a different name from your inputs.';
  return ''
@@ -283,6 +480,7 @@ function capture(rule=s){
 }
 function suite(){
  const box=$('#suite');if(!box)return;
+ box.previousElementSibling.textContent='Saved test examples'+(cases.length?' ('+cases.length+')':'');
  const key=signature(s),compatible=cases.filter(x=>x.key===key);
  const disabled=active||batch?' disabled':'';
  const progress=batch?' · '+(compatible.indexOf(batch.current)+1)+' of '+compatible.length:'';
@@ -331,27 +529,36 @@ async function copyRequest(url,body){
  if(!response.ok)throw Error('Draft unavailable.');
  return response.json()
 }
-function saveCopy(){
- const draft=JSON.stringify({version:4,s,values:capture(),expected,expectation,cases});
+function saveCopy(leaving=false){
+ const draft=JSON.stringify({version:4,s,values,expected,expectation,cases});
  dialog('Save draft',textField('Draft name',s.name||s.out)+'<p>Save a separate copy of the rule, test inputs, expected results and named examples on this computer. Reopen it from Library → Functions.</p>'+actions('Save draft'),fd=>{
   const title=valid(fd.get('name'));
-  pop.close();
-  copyRequest(copies,{title,draft,contract,occurrence,revision:studio?.d.revision}).then(()=>message('Saved “'+title+'” on this computer.'),()=>message('Could not save this draft. Keep this tab open and try again.'))
+  if(pending)return;
+  pending=true;pop.inert=true;
+  copyRequest(copies,{title,draft,contract,occurrence,revision:studio?.d.revision}).then(()=>{
+   baseline=fingerprint();pop.close();message('Saved “'+title+'” on this computer.');
+   if(leaving)exitEditor()
+  },()=>pop.querySelector('.error').textContent='Could not save the draft. Keep editing and try again.').finally(()=>{pending=false;pop.inert=false})
  })
 }
 function validateDraft(d){
  const check=v=>{if(!v)throw Error('Invalid draft')},str=x=>typeof x==='string',uid=x=>str(x)&&/^[a-f0-9-]{36}$/.test(x);
  const rule=d.s,known=t=>Object.hasOwn(K.types,t);
+ function checkRows(n){
+  if(n.aggregate!==undefined)check(['sum','max','min'].includes(n.aggregate)&&!n.fixedRows&&n.adjust==='none'&&(K.cash(n.t)||n.t==='number')&&str(n.description)&&n.description.length<=500);
+  for(const rows of [n.fixedRows,n.examples])if(rows!==undefined)
+   check(Array.isArray(rows)&&rows.length<=500&&rows.every(row=>Array.isArray(row)&&row.length===2&&row.every(str)))
+ }
  check(d.version===4&&str(rule.name)&&str(rule.out)&&Array.isArray(rule.inputs));
  if(rule.savedLists!==undefined){
   check(Array.isArray(rule.savedLists));
   const ids=new Set([...rule.inputs,...K.features(rule).lists].map(i=>i.id));
   for(const i of rule.savedLists){
-   check(i.k==='total'&&uid(i.id)&&!ids.has(i.id)&&Array.isArray(i.a)&&!i.a.length&&str(i.name)&&(K.cash(i.t)||i.t==='number')&&['none','apply','deduct'].includes(i.adjust));
-   ids.add(i.id)
+   check(i.k==='total'&&uid(i.id)&&!ids.has(i.id)&&Array.isArray(i.a)&&!i.a.length&&str(i.name)&&known(i.t)&&['none','apply','deduct'].includes(i.adjust));
+   checkRows(i);ids.add(i.id)
   }
  }
- for(const i of rule.inputs)check(uid(i.id)&&str(i.name)&&known(i.t));
+ for(const i of rule.inputs)check(uid(i.id)&&str(i.name)&&known(i.t)&&(i.description===undefined||str(i.description)&&i.description.length<=500));
  K.walk(rule.root,n=>{
   if(n===null)return;
   check(str(n.k)&&(n.k==='ref'||Object.hasOwn(K.labels,n.k))&&Array.isArray(n.a)&&n.a.length===K.arity(n.k));
@@ -361,7 +568,8 @@ function validateDraft(d){
   if(n.k==='halfUp')check((n.basis===undefined||['ask','percent','rate'].includes(n.basis))&&str(n.scale)&&/^(?:[0-9]|1[0-8])$/.test(n.scale));
   if(n.k==='fx')check(K.cash(n.from)&&K.cash(n.to));
   if(n.k==='days')check(Array.isArray(n.holidays)&&n.holidays.every(v=>str(v)&&/^\d{4}-\d{2}-\d{2}$/.test(v)));
-  if(n.k==='total')check(str(n.name)&&['none','apply','deduct'].includes(n.adjust))
+  if(n.k==='total')checkRows(n);
+  if(n.k==='total')check((n.t==='number'||K.cash(n.t))&&str(n.name)&&['none','apply','deduct'].includes(n.adjust))
  });
  function facts(v,w,k){
   check(str(w)&&['value','zero','absent'].includes(k)&&v&&typeof v==='object'&&!Array.isArray(v));
@@ -386,33 +594,45 @@ function showTest(animate=false){
  run.textContent=active?'Testing…':batch?'Testing examples…':'Run test';
  const result=$('#result'),code=$('#source');
  const live=$('#testStatus');
- live.textContent=batch?'Testing examples.':active?'Testing your rule.':'';
+ live.textContent=batch?'Testing examples.':'';
  form.setAttribute('aria-busy',String(!!active||!!batch));
  code.replaceChildren();result.replaceChildren();result.className='';
- if(outcome?.error){
+ if(active){
+  result.className='testing';
+  result.textContent=active.phase||'Preparing test…'
+ }else if(outcome?.error){
   result.className='failed';
   result.innerHTML='<b>Test incomplete</b><p>'+e(outcome.error)+'</p>';
   if(outcome.detail)code.innerHTML='<details><summary>Technical details</summary><pre>'+e(outcome.detail)+'</pre></details>'
  }else if(outcome?.refusal){
   result.innerHTML='<b>Expected refusal confirmed</b><p>The divisor was zero. No amount was calculated.</p>'
  }else if(outcome){
-  const {value,passed,predicted,mapping,source,hash}=outcome;
+  const {value,passed,predicted,review}=outcome;
   result.className='summary'+(passed===false?' warn':'');
   const comparison=passed===false?'Expected '+e(predicted):passed===true?'✓ Matches expected result':'';
   result.innerHTML='<div><h3>'+e(s.out||'Result')+'</h3><strong>'+e(value)+'</strong></div>'+(comparison?'<span>'+comparison+'</span>':'');
-  code.innerHTML='<details><summary>View code</summary><h3>Tested Rune</h3>'+(mapping?'<pre>'+e(mapping)+'</pre>':'')+'<pre>'+e(source)+'</pre><small>SHA-256 · '+e(hash)+'</small></details>'
+  if(!predicted)code.innerHTML='<div class="row resultReview"><strong>Was this the result you expected?</strong>'+
+   ['Yes','No'].map(t=>'<button type="button" data-act="reviewResult" aria-pressed="'+(review===t)+'">'+t+'</button>').join('')+'</div>'+
+   (review==='No'?'<small>Enter the result you expected above and run again, or edit the rule.</small>':'')
  }
- visual(outcome,animate)
+ visual(active?null:outcome,animate)
 }
 async function evaluate(job,current){
  const {rule,facts,want,kind}=job;
+ function phase(text){
+  if(!current()||active!==job)return;
+  job.phase=text;
+  const card=$('#result.testing');
+  if(card)card.textContent=text
+ }
  let tracing=false;
  try{
-  const q=await K.run(rule,facts,want,()=>{},false,kind);
+  const q=await K.run(rule,facts,want,()=>phase('Running test…'),false,kind);
   if(!current())return;
   let steps;
   if(!q.refusal){
    tracing=true;
+   phase('Checking the calculation…');
    steps=await K.trace(rule,facts,q);
    if(!current())return;
    tracing=false
@@ -473,7 +693,7 @@ function visual(data,animate=false){
    const detail=rows?'<details '+(rows.length<=4?'open':'')+'><summary>Amounts by row</summary><ol>'+rows.map(v=>'<li>'+e(v)+'</li>').join('')+'</ol></details>':'';
    return '<div class="breakdown"><div class="flowCalc'+tint(step?.seq)+'"'+timing(step?.seq)+'>'+words(n)+result+'</div>'+detail+'</div>'
   }
-  if(!n.a.length)return '<span class="flowChip'+tint(step?.seq)+'"'+timing(step?.seq)+'>'+caption(n,p)+(n.k==='ref'&&(step||values[n.id])?'<b>'+e(step?step.value:K.display(s.inputs.find(i=>i.id===n.id).t,values[n.id]))+'</b>':'')+'</span>';
+  if(!n.a.length)return '<span class="flowChip'+tint(step?.seq)+'"'+timing(step?.seq)+'>'+caption(n,p)+(n.k==='ref'&&(step||values[n.id])?'<b class="sampleValue">Sample · '+e(step?step.value:K.display(s.inputs.find(i=>i.id===n.id).t,values[n.id]))+'</b>':'')+'</span>';
   if(n.k==='if'){
    const selected=steps?.[p+'0'];
    return '<div class="flowIf">'+n.a.map((v,i)=>{
@@ -484,9 +704,15 @@ function visual(data,animate=false){
   }
   if(K.group(n))return '<div class="flowCalc'+tint(step?.seq)+'"'+timing(step?.seq)+'>'+words(n)+'<small>Calculated together, without rounding the fraction</small>'+result+'</div>';
   if(n.k==='halfUp')return '<div class="flowCalc'+tint(step?.seq)+'"'+timing(step?.seq)+'><span>'+caption(n,p)+' · '+words(n.a[0])+'</span>'+(step?.rounding?'<small>'+e(step.rounding)+'</small>':'')+result+'</div>';
+  if(K.cmp.includes(n.k)&&n.a.every(v=>v&&['fixed','ref'].includes(v.k))){
+   const sample=v=>v.k==='fixed'?caption(v):values[v.id]!==undefined&&values[v.id]!==''?e(K.display(s.inputs.find(i=>i.id===v.id).t,values[v.id])):null;
+   const rendered=n.a.map(sample),separator=' '+caption(n,p)+' ';
+   return '<div class="comparisonLines"><strong>'+n.a.map(v=>caption(v)).join(separator)+'</strong>'+
+    (n.a.some(v=>v.k==='ref')&&!rendered.includes(null)?'<div>With your sample · '+rendered.join(separator)+'</div>':'')+result+'</div>'
+  }
   const op='<span class="flowSign">'+caption(n,p)+'</span>';
   const parts=n.a.map((v,i)=>block(v,p+i));
-  return '<div class="flowCalc">'+(parts.length===1?op+parts[0]:parts.join(op))+(step&&p?'<span class="equals">=</span>'+result:'')+'</div>'
+  return '<div class="flowCalc">'+(parts.length===1?op+parts[0]:parts.join(op))+(step&&p?'<span class="equals">→</span>'+result:'')+'</div>'
  }
  const ready=!!steps;
  const decisions=[];
@@ -497,8 +723,9 @@ function visual(data,animate=false){
 
  $('#testForm').classList.toggle('confirmed',ready);
  target.className=animate?'animate':'';
- target.innerHTML='<div class="sides"><h3>'+(ready?'How it worked':'Rule')+'</h3>'+(ready?'<button class="quiet" type="button" data-act="again">↻ Replay</button>':'')+'</div>'+
-  route+'<div class="pathBody">'+block(s.root,'')+'</div>'+(ready?'<small>Green shows the values used.'+(decisions.length?' Grey marks skipped branches.':'')+(targetText(data)?' Dots mark extra spaces. A backslash marks a literal dot.':'')+'</small>':'')
+ const expanded=target.querySelector('details')?.open;
+ target.innerHTML=(ready?'<details'+(expanded?' open':'')+'><summary>How it worked</summary><div class="sides"><button class="quiet" type="button" data-act="again">↻ Replay</button></div>':'<h3>Rule</h3>')+
+  route+'<div class="pathBody">'+block(s.root,'')+'</div>'+(ready?'<small>Green shows the values used.'+(decisions.length?' Grey marks skipped branches.':'')+(targetText(data)?' Dots mark extra spaces. A backslash marks a literal dot.':'')+'</small></details>':'')
 }
 
 function recent(){
@@ -517,8 +744,15 @@ function render(){
  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.act===mode));
  const output=e(s.out||'Result');
  if(mode==='build'){
-  page.innerHTML='<div class="layout">'+toolbox()+'<section class="sheet"><div class="area"><div class="sides"><h2>Rule</h2>'+(s.root?'<div class="row"><button class="quiet" data-act="guide">Guide</button><button class="quiet" data-act="clearRule">Clear rule</button><button class="quiet" data-act="extend">＋ Add operation</button></div>':'<button class="quiet" data-act="guide">Guide</button>')+'</div><div class="canvas '+(!s.root?'empty':'')+'">'+draw(s.root)+'</div><div class="feedback '+(info.errors.length?'error':'')+'" role="status">'+(s.root?e(problem):'')+'</div></div><div class="bottom"><div class="row"><h2>Output</h2><button class="outname" data-act="out">'+(s.out?output:'Name output')+pencil+'</button><span class="type">'+(K.types[info.out]||'')+'</span></div><div class="row"><button class="primary" data-act="test">Test function</button><button data-act="review">'+(contract?'Apply to contract':libraryId?'Save as new function':'Save function')+'</button></div></div></section></div>';
-  $('#more').ontoggle=()=>{more=$('#more')?.open||false};return
+  page.innerHTML='<section class="sheet builder"><div class="nameRow"><label for="functionName">Function name</label><input maxlength="72" placeholder="e.g. Credit Support Amount" id="functionName" value="'+e(s.name)+'"></div>'+
+   '<div class="area"><div class="sides"><div class="row"><h2>Rule</h2>'+kindMenu()+'</div><div class="row"><button class="quiet" data-act="examples">Try an example</button><button class="quiet" data-act="guide">Guide</button>'+(s.root?'<button class="quiet" data-act="clearRule">Clear rule</button>':'')+'</div></div>'+
+   '<div class="canvas">'+(s.root?draw(s.root):'<p>Choose a rule to start.</p>')+'</div>'+
+   (s.root&&!info.holes.length?'<button class="quiet" data-act="extend">＋ Apply an operation to the whole result</button>':'')+
+   '<div class="feedback" role="status">'+(s.root?e(problem):'')+'</div></div>'+
+   '<div class="nameRow"><label for="outputName">Output</label><input maxlength="72" placeholder="Name the result" id="outputName" value="'+e(s.out)+'"><small>'+(info.out==='boolean'?'Yes / No':e(K.types[info.out]||'Choose a result'))+'</small><label for="outputDescription">Description <small>(optional)</small></label><input id="outputDescription" maxlength="500" placeholder="What does this result mean?" value="'+e(s.outputDescription||'')+'"></div>'+toolbox()+'</section>';
+  const sheet=page.querySelector('.builder');
+  sheet.insertBefore(sheet.querySelector('aside'),sheet.querySelector('.area'));
+  names();return
  }
  const back='<button class="quiet" data-act="build">← Edit rule</button>';
  if(mode==='read'){
@@ -531,23 +765,23 @@ function render(){
  const inputs=s.inputs.filter(i=>info.used.has(i.id)),spec=K.features(s);
  const list=n=>{
   const optional=spec.optional.has(n.id),entries=values[n.id]??=[['','']];
-  return '<section class="portfolio" data-list="'+n.id+'"><div class="sides"><h3>'+e(n.name)+(optional?' · Only if used':'')+'</h3><small>'+({deduct:'Deduct each percentage',none:'Sum all values',apply:'Apply each percentage'})[n.adjust]+'</small></div>'+
+  return '<section class="portfolio" data-list="'+n.id+'"><div class="sides"><h3>'+e(n.name)+(optional?' · Only if used':'')+'</h3><small>'+(n.aggregate?operationName(n):{deduct:'Deduct each percentage',none:'Sum all values',apply:'Apply each percentage'}[n.adjust])+'</small></div>'+(n.description?'<small>'+e(n.description)+'</small>':'')+
    entries.map(([v,r],i)=>{
     const cell=(t,value,j)=>field(t,value,(optional?'':'required ')+'data-row="'+i+'" data-col="'+j+'" data-key="'+n.id+'" aria-label="Row '+(i+1)+' '+(j?'percentage':K.types[t])+'"');
     return '<div class="listRow"><span>'+(i+1)+'</span><label>'+K.types[n.t]+cell(n.t,v,0)+'</label>'+(n.adjust==='none'?'':'<label>Rate (%)'+cell('percent',r,1)+'</label>')+(entries.length===1?'':'<button type="button" class="quiet danger" data-act="deleteRow" data-id="'+n.id+'" data-i="'+i+'" aria-label="Remove row '+(i+1)+'">×</button>')+'</div>'
-   }).join('')+(entries.length<500?'<button type="button" class="quiet" data-act="addRow" data-id="'+n.id+'">＋ Add row</button>':'')+'</section>'
+   }).join('')+(entries.length<500?'<button type="button" class="quiet" data-act="addRow" data-id="'+n.id+'">＋ Add value</button>':'')+'</section>'
  };
  const input=i=>{
   const conditional=spec.optional.has(i.id);
   const fx=spec.fx.find(n=>n.a[1]?.id===i.id);
   const days=spec.dates.find(n=>n.a[1]?.id===i.id);
   const unit=fx?fx.to+' per '+fx.from:days?'1 to 260 business days':i.t==='percent'?'Enter 0.25 for 0.25%':K.types[i.t];
-  return '<label class="field">'+e(i.name)+'<small>'+e(unit)+(i.source?' · Sample for step '+Number(i.position)+' in this test only':'')+(conditional?' · Only if used':'')+'</small>'+field(i.t,values[i.id],(conditional?'':'required ')+'data-value="'+i.id+'"')+'</label>'
+  return '<label class="field">'+e(i.name)+(i.description?'<small>'+e(i.description)+'</small>':'')+'<small>'+e(unit)+(i.source?' · Sample for step '+Number(i.position)+' in this test only':'')+(conditional?' · Only if used':'')+'</small>'+field(i.t,values[i.id],(conditional?'':'required ')+'data-value="'+i.id+'"')+'</label>'
  };
  const expectationTypes=[['value','Compare a value'],...(spec.absent?[['absent','No result']]:[]),...(spec.divide?[['zero','Block division by zero']]:[])];
  const expect=(expectationTypes.length>1?'<label class="field">Expected outcome<select id="expect">'+expectationTypes.map(([key,title])=>'<option value="'+key+'" '+(expectation===key?'selected':'')+'>'+title+'</option>').join('')+'</select></label>':'')+
   (expectation==='value'?'<label class="field">Expected result (optional)<small>'+output+' · '+(info.out==='percent'?'Enter 0.25 for 0.25%':K.types[info.out])+'</small>'+field(info.out,expected,'id="want"')+'</label>':'');
- page.innerHTML='<section class="sheet full"><div class="sides"><h2>Test function</h2>'+back+'</div>'+(problem?'<p class="feedback">'+e(problem)+'</p>':'<form id="testForm"><div class="fields">'+inputs.map(input).join('')+'</div>'+spec.lists.map(list).join('')+'<div class="runbox"><div class="sides"><details class="prediction" '+(expected||expectation!=='value'||document.querySelector('.prediction')?.open?'open':'')+'><summary>Check an expected result</summary>'+expect+'</details><button class="primary" type="submit">Run test</button></div><div role="status" id="result"></div><div id="flow"></div><div id="source"></div></div></form><span class="sr-only" id="testStatus" role="status"></span><section id="suite" aria-live="polite"></section><div id="recent">'+recent()+'</div>')+'</section>';
+ page.innerHTML='<section class="sheet full"><div class="sides"><h2>Test function</h2>'+back+'</div>'+(problem?'<p class="feedback">'+e(problem)+'</p>':'<form id="testForm"><div class="fields">'+inputs.map(input).join('')+'</div>'+spec.lists.map(list).join('')+'<div class="runbox"><div class="sides"><details class="prediction" '+(expected||expectation!=='value'||document.querySelector('.prediction')?.open?'open':'')+'><summary>Check an expected result</summary>'+expect+'</details><button class="primary" type="submit">Run test</button></div><div role="status" id="result"></div><div id="source"></div><div id="flow"></div></div></form><span class="sr-only" id="testStatus" role="status"></span><details class="savedExamples"><summary>Saved test examples</summary><section id="suite" aria-live="polite"></section></details><div id="recent">'+recent()+'</div>')+'</section>';
  const form=$('#testForm');if(!form)return;showTest();
  // Allow a quick look at Test without starting work on every tab change.
  // If preparation is unavailable, Run test still requires the full compiler.
@@ -575,41 +809,106 @@ function render(){
 }
 
 function dialog(title,html,fn){
+ pop.classList.remove('near-value');pop.style.removeProperty('left');pop.style.removeProperty('top');
  hideTip();
- pop.innerHTML='<div class="sides"><h2 id="dialog-title">'+e(title)+'</h2><button class="icon" aria-label="Close" data-act="close">✕</button></div>'+(fn?'<form>'+html+'<p role="alert" class="error"></p></form>':html);
- submit=fn;if(!pop.open)pop.showModal();pop.scrollTop=0;
- const first=pop.querySelector('input,select,[autofocus]');first?.focus();if(first?.type==='text')first.select()
+ if(!pop.open){
+  const origin=document.activeElement;
+  pop.onclose=()=>{if(!pop.open&&origin?.isConnected)origin.focus({preventScroll:true})}
+ }
+ pop.innerHTML='<div class="sides"><h2 id="dialog-title">'+e(title)+'</h2><button class="icon" aria-label="Close" data-act="close">×</button></div>'+(fn?'<form>'+html+'<p role="alert" class="error"></p></form>':html);
+ const type=pop.querySelector('select[name=t]');if(type)K.typePicker(type);
+ if(pop.querySelector('#operand-position'))pop.setAttribute('aria-describedby','operand-position');
+ else pop.removeAttribute('aria-describedby');
+ submit=fn;FrielDialogs.open(pop);
+ pop.querySelectorAll('.sources details').forEach(d=>d.ontoggle=()=>{if(d.open&&d.querySelector('input'))d.querySelector('input').focus()});pop.scrollTop=0;
+
 }
 pop.onsubmit=event=>{event.preventDefault();try{submit(new FormData(event.target))}catch(err){pop.querySelector('.error').textContent=err.message}};
-const actions=(title,extra='')=>'<div class="formActions">'+extra+'<button type="button" class="quiet" data-act="close">Cancel</button><button class="primary" type="submit">'+title+'</button></div>';
+const actions=(title,extra='',danger=false)=>'<div class="formActions">'+extra+'<button type="button" class="quiet" data-act="close">Cancel</button><button class="primary'+(danger?' fd-remove':'')+'" type="submit">'+title+'</button></div>';
 const textField=(l,v)=>'<label class="field">'+l+'<input name="name" required maxlength="72" value="'+e(v)+'" autocomplete="off"></label>';
 const types=(t,choices=Object.keys(K.types))=>'<label class="field">Type<select name="t">'+Object.entries(K.types).filter(([key])=>choices.includes(key)).map(([a,b])=>'<option '+(a===t?'selected':'')+' value="'+a+'">'+b+'</option>').join('')+'</select></label>';
 function valid(v){v=v.trim();if(!v)throw Error('Enter a name.');return v}
-function listPath(path){
- const check=fits();
- return (path===undefined?K.inspect(s).holes:[path]).find(p=>check.pick(p,'total').ok)
+// A Yes/No input fills a blank predicate directly. Leave comparisons with
+// a selected operator or a second operand intact.
+function valuePath(path,type){
+ if(type!=='boolean'||!path?.endsWith('0'))return path;
+ const parent=path.slice(0,-1),node=K.at(s,parent);
+ return predicateSlot(parent)&&node?.k==='eq'&&!node.a[0]&&!node.a[1]?parent:path
 }
-function inputForm(id,path){
- const i=s.inputs.find(x=>x.id===id);
- const choices=i?Object.keys(K.types).filter(t=>{
+function descriptionField(i){
+ return '<details class="fd-description" '+(i?.description?'open':'')+'><summary>'+(i?.description?'Description':'Add a description')+'</summary><label class="field">What does this value represent?<textarea name="description" rows="2" maxlength="500" placeholder="Describe the value in your own words">'+e(i?.description)+'</textarea></label></details>'
+}
+function blankRule(){return !s.root||JSON.stringify(s.root)===JSON.stringify(decisionRoot())}
+function combine(id,path,replaceRule=false){
+ const n=storedLists().find(x=>x.id===id);
+ if(!n)return;
+ if(!replaceRule)K.walk(s.root,(x,p)=>{if(x?.id===id)path=p});
+ if(path===undefined&&!blankRule()&&!replaceRule)return message('Choose an empty value in the rule, then use a defined input.');
+ const root=path===undefined;
+ dialog('Choose a calculation','<p>'+e(n.name)+' · '+e(K.types[n.t])+'</p><div class="list">'+
+  [['sum','Sum','Add all the values.'],['min','Minimum','Use the lowest value.'],['max','Maximum','Use the highest value.']].map(([key,title,help])=>
+   '<button data-act="combine" data-k="'+key+'">'+title+'<small>'+help+'</small></button>').join('')+'</div><p class="error" role="alert"></p>');
+ for(const b of pop.querySelectorAll('[data-act=combine]'))b.onclick=ev=>{
+  ev.stopPropagation();
+  const node={...n,aggregate:b.dataset.k};
+  const opt=root?{ok:true,root:node}:fits().replace(path,node);
+  if(!opt.ok){pop.querySelector('.error').textContent=opt.reason;return}
+  change(()=>{
+   s.savedLists=(s.savedLists||[]).filter(i=>i.id!==id);
+   s.root=opt.root
+  })
+ }
+}
+function inputForm(id,path,multi=null){
+ const i=multi||s.inputs.find(x=>x.id===id);
+ const choices=multi?Object.keys(K.types).filter(t=>K.cash(t)||t==='number'):i?Object.keys(K.types).filter(t=>{
   const draft={...s,inputs:s.inputs.map(x=>x.id===id?{...x,t}:x)};
   return Placement.check(draft).possibilities(draft.root).length
  }):path!==undefined?fits().allowed(path):Object.keys(K.types);
- dialog(i?'Edit input':'Add input',textField('Input name',i?.name)+types(i?.t,choices)+(!i&&((path!==undefined&&!K.at(s,path))||path===undefined)&&listPath(path)!==undefined?'<button type="button" class="quiet" data-act="listInput" data-path="'+listPath(path)+'">Use a list of values instead</button>':'')+actions(i?'Save changes':'Add input',i?'<button type="button" data-id="'+id+'" class="danger quiet" data-act="removeInput">Remove</button>':''),fd=>{
+ const quantity='<fieldset class="quantity"><legend>How many values will you supply?</legend><label><input type="radio" name="quantity" value="one" '+(multi?'':'checked')+'>One value</label><label><input type="radio" name="quantity" value="many" '+(multi?'checked':'')+'>Multiple values</label></fieldset>';
+ dialog(i?'Edit input':'Variable value',textField('Input name',i?.name)+types(i?.t,choices)+quantity+descriptionField(i)+actions(i?'Save changes':'Add input',multi?'<button type="button" class="quiet danger" data-act="removeMany" data-id="'+id+'">Remove</button>':i?'<button type="button" data-id="'+id+'" class="danger quiet" data-act="removeInput">Remove</button>':''),fd=>{
   const t=fd.get('t'),n=valid(fd.get('name'));
   if(!choices.includes(t))throw Error('This type does not fit the rule.');
   if([...s.inputs,...K.features(s).lists,...(s.savedLists||[])].some(x=>x.id!==id&&x.name.toLowerCase()===n.toLowerCase()))throw Error('That name is already in use.');
-  const a={id:id||K.id(),name:n,t};
+  const a={id:id||K.id(),name:n,t,description:fd.get('description').trim()};
+  if(multi||fd.get('quantity')==='many'){
+   const multiple=fd.get('quantity')==='many';
+   if(multiple&&!(K.cash(t)||t==='number'))throw Error('Choose Amount or Number for multiple values.');
+   const item={...a,k:'total',a:[],adjust:'none',aggregate:multi?.aggregate||'sum'};
+   const uses=[];
+   K.walk(s.root,(x,p)=>{if(x?.id===a.id)uses.push(p)});
+   if(uses.length>1)throw Error('This input is used in several places. Keep one use before converting it to multiple values.');
+   const use=uses[0];
+   const next=structuredClone(s);
+   next.savedLists=(next.savedLists||[]).filter(x=>x.id!==a.id);
+   next.inputs=next.inputs.filter(x=>x.id!==a.id);
+   if(!multiple)next.inputs.push(a);
+   if(use!==undefined){
+    const option=Placement.check(next).replace(use,multiple?item:{k:'ref',id:a.id,a:[]});
+    if(!option.ok)throw Error(option.reason);
+    next.root=option.root
+   }else if(multiple)next.savedLists.push(item);
+   change(()=>{s=next;if(i&&(!multi||!multiple||multi.t!==t))delete values[a.id]},{withSamples:true});
+   if(!multi&&(use!==undefined||path!==undefined||blankRule()))combine(a.id,use??path);
+   return
+  }
+  const position=valuePath(path,t);
   const trial=structuredClone(s);
   if(i)Object.assign(trial.inputs.find(x=>x.id===id),a);else trial.inputs.push(a);
-  if(path!==undefined)K.put(trial,path,{k:'ref',id:a.id,a:[]});
+  if(position!==undefined)K.put(trial,position,{k:'ref',id:a.id,a:[]});
   const problem=K.capacity(trial);
   if(problem)throw Error(problem);
   change(()=>{if(i){if(t!==i.t)delete values[id];Object.assign(i,a)}else s.inputs.push(a);
-   if(path!==undefined)K.put(s,path,{k:'ref',id:a.id,a:[]})})
+   if(position!==undefined)K.put(s,position,{k:'ref',id:a.id,a:[]})})
  })
+ const quantityBox=pop.querySelector('.quantity');
+ if(quantityBox){
+  const field=pop.querySelector('[name=t]');
+  const update=()=>{quantityBox.hidden=!(K.cash(field.value)||field.value==='number');quantityBox.disabled=quantityBox.hidden};
+  field.addEventListener('change',update);update()
+ }
 }
-function unitHelp(t){return t==='percent'?'Enter 0.25 for 0.25%.':K.cash(t)?'Amount in '+t:''}
+function unitHelp(t){return t==='percent'?'% · Enter 0.25 for 0.25%.':K.cash(t)?'Amount in '+t:''}
 function configure(p,k,editing=false){
  const old=K.at(s,p),result=fits().pick(p,k),id=editing?old.id:K.id();
  const place=n=>{
@@ -625,13 +924,16 @@ function configure(p,k,editing=false){
  }
  if(k==='fx'){
   const a=editing?old.a:[old,null];
-  const choices=[];
-  for(const from of Object.keys(K.types).filter(K.cash))for(const to of Object.keys(K.types).filter(K.cash))
-   if(from!==to&&fits().replace(p,{k,from,to,a}).ok)choices.push([from,to]);
-  return dialog('Convert currency','<label class="field">Exchange rate<select name="pair">'+choices.map(([x,y])=>'<option value="'+x+y+'" '+(old?.from===x&&old?.to===y?'selected':'')+'>'+x+' to '+y+' · '+y+' per '+x+'</option>').join('')+'</select></label><p>Multiply the original amount by a positive rate. Use a number, such as 1.10.</p>'+actions('Use rate'),fd=>{
-   const pair=fd.get('pair');
-   place({k,from:pair.slice(0,3),to:pair.slice(3),a})
-  })
+  const check=fits(),targets=check.allowed(p).filter(K.cash);
+  const sources=check.possibilities(a[0]).filter(t=>K.cash(t)&&targets.some(x=>x!==t));
+  const options=(codes,value)=>codes.map(c=>'<option'+(c===value?' selected':'')+'>'+c+'</option>').join('');
+  dialog('Convert currency','<label class="field">From<select name="from">'+options(sources,old?.from||'GBP')+'</select></label><label class="field">To<select name="to"></select></label><p id="rateHelp"></p>'+actions('Use rate'),fd=>{
+   place({k,from:fd.get('from'),to:fd.get('to'),a})
+  });
+  const {from,to}=pop.querySelector('form').elements;
+  to.onchange=()=>$('#rateHelp').textContent='Use a positive rate in '+to.value+' per '+from.value+'.';
+  from.onchange=()=>{to.innerHTML=options(targets.filter(t=>t!==from.value),to.value||old?.to||'USD');to.onchange()};
+  from.onchange();return
  }
  if(k==='days'){
   return dialog('Add business days','<p>Count 1 to 260 weekdays after the start date. Saturdays and Sundays are excluded. Add any other dates the agreement excludes.</p><label class="field">Other excluded dates (optional)<textarea name="holidays" rows="3" placeholder="2027-01-01, 2027-12-27">'+e(old?.holidays?.join(', '))+'</textarea></label><small>Use YYYY-MM-DD, separated by commas. No holiday calendar is assumed.</small>'+actions('Use calendar'),fd=>{
@@ -641,64 +943,123 @@ function configure(p,k,editing=false){
    place({k,id,holidays,a:editing?old.a:[old,null]})
   })
  }
- const choices=fits().allowed(p).filter(t=>t==='number'||K.cash(t));
- const method=[['none','Add the values'],['deduct','Deduct a percentage from each value'],['apply','Multiply each value by its percentage']];
- dialog('List total',textField('List name',old?.name)+types(old?.t,choices)+'<label class="field">Before adding the rows<select name="adjust">'+method.map(([v,l])=>'<option value="'+v+'" '+(v===old?.adjust?'selected':'')+'>'+l+'</option>').join('')+'</select></label><p>Enter the rows when testing. Each row keeps its own rate.</p>'+actions('Use list'),fd=>{
-  const title=valid(fd.get('name'));
-  if([...s.inputs,...K.features(s).lists,...(s.savedLists||[])].some(i=>i.id!==id&&i.name.toLowerCase()===title.toLowerCase()))throw Error('That name is already in use.');
-  place({k,id,a:[],name:title,adjust:fd.get('adjust'),t:fd.get('t')})
- })
+ return listEditor(p,editing?old:null)
+}
+function fixedPlacement(check,p,{t,v}){
+ const slot=check.pick(p,'fixed');
+ if(!slot.ok)return slot;
+ if(p.endsWith('1')&&K.at(s,p.slice(0,-1)).k==='days'){
+  try{v=K.wholeDays(v)}catch(err){return {ok:false,reason:err.message}}
+ }
+ return check.replace(p,{k:'fixed',t,v,a:[]})
+}
+function fixedChoices(check,p){
+ return fixedValues.map((item,i)=>fixedPlacement(check,p,item).ok?
+  '<button type="button" data-act="useFixed" data-i="'+i+'" data-path="'+p+'">'+e(K.display(item.t,item.v))+'<small>Fixed value · '+e(K.types[item.t])+'</small></button>':'').join('')
 }
 function fixed(p){
- const old=K.at(s,p),choices=fits().allowed(p),n=old?.k==='fixed'?old:{t:choices[0],v:''};
- dialog('Fixed value',types(n.t,choices)+'<label class="field">Value<small id="unitHelp">'+unitHelp(n.t)+'</small><span id="fixed">'+field(n.t,n.v,'name="v" required')+'</span></label>'+actions('Use value'),fd=>{
-  const t=fd.get('t');
-  let v=fd.get('v');K.wire(t,v);
-  if(p.endsWith('1')&&K.at(s,p.slice(0,-1)).k==='days')v=K.wholeDays(v);
-  const result=fits().replace(p,{k:'fixed',t,v,a:[]});
+ const sidebar=p===undefined,choices=sidebar?Object.keys(K.types):fits().allowed(p);
+ const old=sidebar?null:K.at(s,p),n=old?.k==='fixed'?old:{t:choices[0],v:''};
+ dialog('Fixed value',types(n.t,choices)+'<label class="field">Value<small id="unitHelp">'+unitHelp(n.t)+'</small><span id="fixed">'+field(n.t,n.v,'name="v" required')+'</span></label>'+actions(sidebar?'Add fixed value':'Use value'),fd=>{
+  const t=fd.get('t'),v=fd.get('v');
+  if(!choices.includes(t))throw Error('Choose a compatible type.');
+  K.wire(t,v);
+  if(sidebar){
+   let i=fixedValues.findIndex(x=>x.t===t&&x.v===v);
+   if(i<0)i=fixedValues.push({t,v})-1;
+   pop.close();render();
+   page.querySelector('[data-pick="literal:'+i+'"]').focus();
+   return
+  }
+  const result=fixedPlacement(fits(),p,{t,v});
   if(!result.ok)throw Error(result.reason);
   change(()=>s.root=result.root)
  });
- pop.querySelector('select').onchange=ev=>{$('#unitHelp').textContent=unitHelp(ev.target.value);$('#fixed').innerHTML=field(ev.target.value,'','name="v" required');$('#fixed').firstChild.focus()};
+ const type=pop.querySelector('[name=t]');
+ let priorType=type.value;
+ type.onchange=()=>{
+  const relabel=K.cash(priorType)&&K.cash(type.value);
+  const value=relabel?$('#fixed [name=v]').value:'';
+  $('#unitHelp').textContent=relabel&&value?'Currency changed. Check the amount. No conversion was applied.':unitHelp(type.value);
+  $('#fixed').innerHTML=field(type.value,value,'name="v" required');
+  priorType=type.value
+ };
  $('#fixed').firstChild.focus()
 }
 function comparisons(p,choices){
  where=p;dialog('Compare values','<div class="list">'+choices.map(k=>'<button data-act="choose" data-k="'+k+'">'+e(K.sign[k])+' '+K.labels[k]+'</button>').join('')+'</div>')
 }
 function insert(p,k){
+ if(k.startsWith('saved:')&&s.savedLists.find(x=>x.id===k.slice(6))?.aggregate)return combine(k.slice(6),p);
+ if(k.startsWith('ref:'))p=valuePath(p,s.inputs.find(i=>i.id===k.slice(4))?.t);
  const result=fits().pick(p,k);
  if(!result.ok)return message(result.reason);
  if(['total','fx','days','empty'].includes(k))return configure(p,k);
  if(k==='fixed')return fixed(p);
  if(k==='compare')return comparisons(p,result.choices);
- change(()=>{s.root=result.root;if(k.startsWith('saved:'))s.savedLists=s.savedLists.filter(n=>n.id!==k.slice(6))});
+ if(['if','and','or','not'].includes(k)){
+  const node=K.at({root:result.root},p);
+  for(let i=0;i<(k==='if'?1:node.a.length);i++)if(!node.a[i])node.a[i]=K.fresh('eq');
+  const checked=fits().replace(p,node);
+  if(!checked.ok)return message(checked.reason)
+ }
+ change(()=>{s.root=result.root;if(k.startsWith('saved:')){
+   const n=K.at(s,p);if(n.examples?.length&&!values[n.id])values[n.id]=structuredClone(n.examples);
+   s.savedLists=s.savedLists.filter(n=>n.id!==k.slice(6))
+  }});
  const el=page.querySelector('[data-drop="'+p+'"]');el?.scrollIntoView({block:'nearest'})
+}
+function replaceValue(p,anchor){
+ where=p;
+ const current=K.at(s,p),check=fits(),allowed=check.allowed(p);
+ const row=(item,attributes,ok,active=false)=>'<button '+attributes+(ok?'':' disabled')+(active?' aria-current="true"':'')+'>'+e(item.name)+(active?' ✓':'')+'<small>'+e(K.types[item.t])+(item.position?' · Step '+item.position:'')+(ok?'':' · Incompatible with this value')+'</small></button>';
+ const local=s.inputs.map(i=>row(i,'data-act="choose" data-k="ref:'+i.id+'"',check.pick(p,'ref:'+i.id).ok,current.id===i.id)).join('');
+ const earlier=(studio?.previous||[]).map((i,j)=>s.inputs.some(x=>x.source?.occurrenceId===i.source.occurrenceId)?'':row(i,'data-act="useEarlier" data-i="'+j+'" data-path="'+p+'"',allowed.includes(i.t))).join('');
+ const actions=(check.pick(p,'fixed').ok?'<button data-act="choose" data-k="fixed">Enter a fixed value</button>':'')+
+ '<button data-act="moreValues" data-path="'+p+'">Create a calculation</button>'+
+ (check.pick(p,'input').ok?'<button class="quiet" data-act="choose" data-k="input">Add new input</button>':'');
+ const at=anchor.getBoundingClientRect();
+ dialog('Replace value',positionHint(p)+'<div class="list">'+local+earlier+fixedChoices(check,p)+actions+'<button class="quiet" data-act="editValue" data-path="'+p+'">More options</button></div>');
+ if(innerWidth>=900){
+  pop.classList.add('near-value');
+  const w=pop.offsetWidth,h=pop.offsetHeight;
+  pop.style.left=Math.max(12,Math.min(innerWidth-w-12,at.right+w+24<innerWidth?at.right+10:at.left-w-10))+'px';
+  pop.style.top=Math.max(12,Math.min(innerHeight-h-12,at.top-20))+'px';
+ }
 }
 function options(p,extend=false){
  where=p;
- const list=(extend?[]:s.inputs.map(i=>['ref:'+i.id,i.name+' · '+K.types[i.t]]).concat((s.savedLists||[]).map(i=>['saved:'+i.id,i.name+' · List']),[['fixed','Fixed value'],['input','＋ New input']]));
+ const list=(extend?[]:s.inputs.map(i=>['ref:'+i.id,i.name+' · '+K.types[i.t]]).concat((s.savedLists||[]).map(i=>['saved:'+i.id,i.name+' · Multiple values']),[['fixed','Fixed value'],['input','＋ Variable value']]));
  const check=fits();
  const group=(title,items)=>{
   const itemsHere=items.filter(([k])=>check.pick(p,k).ok);
   return itemsHere.length?'<div class="eyebrow">'+title+'</div><div class="take">'+itemsHere.map(([k,v])=>'<button data-act="choose" data-k="'+k+'">'+e(v)+'</button>').join('')+'</div>':''
  };
- const values=group('Values',list.concat(extend?[]:[['empty','No result']]));
+ const allowed=check.allowed(p),direct=!extend&&allowed.length===1&&K.numeric(allowed[0]);
+ const defined=list.filter(([k])=>k.startsWith('ref:')&&check.pick(p,k).ok).map(([k,label])=>{
+  const source=s.inputs.find(i=>i.id===k.slice(4));
+  return [k,label+(source?.source?' · Step '+source.position+' · '+source.stepName:'')]
+ });
+ defined.push(...list.filter(([key])=>key.startsWith('saved:')&&check.pick(p,key).ok));
+ const values=extend?'':'<div class="sources"><details '+(defined.length?'':'inert')+'><summary>Use a defined input</summary>'+(defined.length?group('Available inputs',defined):'<small>No compatible inputs yet</small>')+'</details>'+
+  (check.pick(p,'input').ok?'<button data-act="choose" data-k="input">Create a variable value<small>Ask for a value when the function runs.</small></button>':'');
  const extras=group('Amounts and dates',['fx','days','total'].map(k=>[k,K.labels[k]]));
- const conditions=group('Conditions',[['compare','Compare values'],['and','And'],['or','Or'],['not','Not']]);
+ const outcome=p&&K.at(s,p.slice(0,-1)).k==='if'&&!p.endsWith('0');
+ const conditions=group(outcome?'Return Yes or No from a test':'Conditions',[['compare','Compare values'],['and','And'],['or','Or'],['not','Not']]);
  const math=group('Calculation',[...K.math,'halfUp'].map(k=>[k,K.labels[k]]));
  const decision=group('Decision',[['if','If / then / otherwise']]);
- const allowed=check.allowed(p),boolean=allowed.length===1&&allowed[0]==='boolean';
- const html=(boolean?conditions+values:values+math+conditions)+decision+extras;
- const why=new Set();
- for(const k of ['divide','halfUp','days','total']){
-  const q=check.pick(p,k);
-  if(!q.ok&&/round|division|calendar|per function|working day/i.test(q.reason))why.add(q.reason)
- }
- const note=why.size?'<details><summary>Why are some blocks unavailable?</summary><p>'+[...why].map(e).join(' ')+'</p></details>':'';
- if(!html)return message('Finish this part of the rule first.');
- const inputs=!extend&&predicateSlot(p)?s.inputs.filter(i=>i.t!=='boolean'&&compareChoices(p,i.id).length):[];
- const compareList=inputs.length?'<div class="eyebrow">Compare an input</div><div class="take">'+inputs.map(i=>'<button data-act="compareInput" data-id="'+i.id+'">'+e(i.name)+'</button>').join('')+'</div>':'';
- dialog(extend?'Add another operation':boolean?'Add condition':'Choose a block',compareList+html+note)
+ const title=extend?'Add another operation':outcome?'Choose result':'Choose value';
+ const position=extend?'':positionHint(p);
+ const existing=!extend&&studio?studio.previous.map((x,j)=>{
+  if(s.inputs.some(i=>i.source?.occurrenceId===x.source.occurrenceId)||!allowed.includes(x.t))return '';
+  return '<button data-act="useEarlier" data-path="'+p+'" data-i="'+j+'">'+e(x.name)+'<small>Step '+x.position+' · '+e(K.types[x.t])+'</small></button>'
+ }).join(''):'';
+ const extra=math+conditions+decision+extras;
+ const quick=direct?'<label class="quickLabel" for="quickValue">Fixed value · '+e(K.types[allowed[0]])+'</label><div class="quickUse">'+field(allowed[0],'','aria-label="Fixed value" id="quickValue"')+'<button data-act="quickUse" class="primary">Use</button></div><p role="alert" class="error"></p>':'';
+ const fixedChoice=direct?'<details><summary>Enter a fixed value</summary>'+quick+'</details>':check.pick(p,'fixed').ok?'<button data-act="choose" data-k="fixed">Enter a fixed value<small>Use the same value every time.</small></button>':'';
+ const answers=outcome&&!extend?booleanResults(p,check):'';
+ dialog(title,position+(extend?extra:answers+values+fixedChoices(check,p)+fixedChoice+'</div>'+group('Other results',[['empty','No result']])+(existing?'<div class="eyebrow">From an earlier step</div><div class="list">'+existing+'</div>':'')+(extra?'<details><summary>More operations</summary>'+extra+'</details>':'')));
+ if(quick)$('#quickValue').onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();pop.querySelector('[data-act=quickUse]').click()}}
 }
 function roundDialog(p){
  const n=K.at(s,p),rate=percentRound(n),displayed=n.basis==='percent'||n.basis==='ask';
@@ -725,6 +1086,14 @@ function roundDialog(p){
  }
  form.addEventListener('input',update);update()
 }
+function removeDecision(p){
+ where=p;
+ const n=K.at(s,p),check=fits();
+ const keep=n.a.map((v,i)=>i&&v&&check.replace(p,v).ok?
+  '<button data-act="keep" data-i="'+i+'">Keep '+(i===1?'Then':'Otherwise')+'<small>'+e(caption(v))+'</small></button>':'').join('');
+ dialog('Remove nested decision?', '<p>Only this If block will change. '+(keep?'Keep one result in its place or leave the space empty.':'The space will be left empty.')+'</p>'+
+  '<div class="list">'+keep+'<button class="danger" data-act="clear">Remove entire block</button><button data-act="close">Cancel</button></div>')
+}
 function editNode(p){
  where=p;const n=K.at(s,p);
  if(n.basis==='ask'&&percentRound(n))return roundDialog(p);
@@ -732,7 +1101,7 @@ function editNode(p){
  const alternatives=K.math.includes(n.k)?K.math:K.cmp.includes(n.k)?K.cmp:K.logic.includes(n.k)?K.logic:[];
  const btn=(a,l,attr='')=>'<button data-act="'+a+'" '+attr+'>'+e(l)+'</button>';
  dialog(label(n), (alternatives.length?'<div class="take">'+alternatives.filter(k=>k!==n.k&&check.replace(p,{...n,k}).ok).map(k=>btn('switch',K.labels[k],'data-k="'+k+'"')).join('')+'</div>':'')+
- '<div class="list">'+(['days','fx','total'].includes(n.k)?btn('custom',({days:'Edit calendar',fx:'Edit currencies',total:'Edit list'})[n.k]):'')+(n.k==='fixed'?btn('fixed','Edit value'):'')+(n.k==='halfUp'?btn('scale',percentRound(n)?'Change rounding':'Change decimal places'):'')+
+ '<div class="list">'+(['days','fx','total'].includes(n.k)?btn('custom',({days:'Edit calendar',fx:'Edit currencies',total:n.aggregate?'Edit input':'Edit values'})[n.k]):'')+(n.k==='fixed'?btn('fixed','Edit value'):'')+(n.k==='halfUp'?btn('scale',percentRound(n)?'Change rounding':'Change decimal places'):'')+
  (n.a.length?'':btn('replace','Choose a different value'))+(check.pick(p,'if').ok?btn('wrap','Add another operation'):'')+
  n.a.map((v,i)=>v&&check.replace(p,v).ok?btn('keep','Keep only '+(n.k==='if'?['If','Then','Otherwise'][i]+' · ':'')+brief(v),'data-i="'+i+'"'):'').join('')+
  btn('clear',n.k==='if'?'Remove this decision':n.a.length?(K.logic.includes(n.k)||K.cmp.includes(n.k)||n.k==='not'?'Remove condition':'Remove calculation'):'Remove block','class="danger"')+'</div>')
@@ -762,6 +1131,8 @@ function joinChoices(p){
  dialog('Add condition','<p>'+e(caption(K.at(s,p)))+'</p><div class="list">'+entries.filter(([k,inner])=>joinRule(p,k,inner).ok).map(([k,inner,title,hint])=>'<button data-act="link" data-k="'+k+'" data-inner="'+inner+'">'+title+'<small>'+hint+'</small></button>').join('')+'</div>')
 }
 function select(k){
+ if(k==='fixed')return fixed();
+ if(k.startsWith('literal:'))return message('Drag this value to a space in the rule, or click a space and choose it.');
  const next=K.inspect(s).holes[0];
  if(next!==undefined&&predicateSlot(next)&&k.startsWith('ref:')&&!fits().pick(next,k).ok){
   const id=k.slice(4);
@@ -779,14 +1150,19 @@ function select(k){
    if(fits().pick(p+'0',k).ok)targets.push([p+'0','If '+brief(v.a[0])])
   });
   if(targets.length){
-   if(targets.length===1&&K.logic.includes(k))return insert(targets[0][0],k);
    if(result&&fits().pick(next,k).ok)targets.push([next,'Return Yes / No in '+(next.endsWith('1')?'Then':'Otherwise')]);
    if(next===undefined&&fits().pick('',k).ok)targets.push(['','Use the whole result']);
+   if(targets.length===1&&K.logic.includes(k))return insert(targets[0][0],k);
    return dialog('Where should this go?','<div class="list">'+targets.map(([p,v])=>'<button data-act="operator" data-path="'+p+'" data-k="'+k+'">'+e(v)+'</button>').join('')+'</div>')
   }
  }
- if(next===undefined&&(k==='fixed'||k.startsWith('ref:')||k.startsWith('saved:')))return message('Choose the value you want to replace in your rule.');
+ if(next===undefined&&(k.startsWith('ref:')||k.startsWith('saved:')))return message('Choose the value you want to replace in your rule.');
  insert(next??'',k)
+}
+function fromChoice(openNext,back){
+ const current=pop.querySelector('#dialog-title');
+ openNext();
+ if(pop.open&&!current?.isConnected)FrielDialogs.back(pop,back);
 }
 function click(b){
  const {act,id,k,from,drop,pick,i}=b.dataset;
@@ -797,11 +1173,31 @@ function click(b){
   return
  }
  switch(act){
+ case 'useFixed':return apply(fixedPlacement(fits(),b.dataset.path,fixedValues[i]));
+ case 'quickUse':{
+  const t=fits().allowed(where)[0],v=$('#quickValue').value;
+  try{
+   K.wire(t,v);if(where.endsWith('1')&&K.at(s,where.slice(0,-1)).k==='days')K.wholeDays(v);
+   return apply(fits().replace(where,{k:'fixed',t,v,a:[]}))
+  }catch(err){pop.querySelector('.error').textContent=err.message;return}
+ }
+ case 'insertEarlier':{
+  const slot=K.inspect(s).holes[0];
+  if(slot===undefined)return message('Select a value in the rule to replace it.');
+  b.dataset.path=slot;
+ }
+ case 'useEarlier':{
+  const input={...structuredClone(studio.previous[i]),id:K.id()},p=valuePath(b.dataset.path,studio.previous[i].t);
+  if(usedName(input.name))return localName(input,false,p);
+  const result=Placement.check({...s,inputs:[...s.inputs,input]}).replace(p,{k:'ref',id:input.id,a:[]});
+  if(!result.ok)return message(result.reason);
+  return change(()=>{s.inputs.push(input);s.root=result.root})
+ }
  case 'review':return review();
- case 'previous':return previousResults();
+ case 'previous':return fromChoice(previousResults,addInput);
  case 'connect':return connect(i);
- case 'newInput':return inputForm();
- case 'fixedInput':pop.close();return select('fixed');
+ case 'newInput':return fromChoice(()=>inputForm(),addInput);
+ case 'fixedInput':return fromChoice(()=>fixed(),addInput);
  case 'saveCopy':return saveCopy();
 
  case 'saveCase':return saveCase();
@@ -813,11 +1209,34 @@ function click(b){
   invalidate();values=structuredClone(x.facts);expected=x.want;expectation=x.kind;outcome=results.get(x)||null;
   save();render();window.scrollTo(0,0);return
  }
- case 'listInput':{
-  const title=pop.querySelector('[name=name]').value,t=pop.querySelector('[name=t]').value;
-  insert(b.dataset.path,'total');pop.querySelector('[name=name]').value=title;
-  const type=pop.querySelector('[name=t]');if([...type.options].some(x=>x.value===t))type.value=t;
-  return
+ case 'useMany':return combine(id);
+ case 'editMany':return inputForm(id,undefined,storedLists().find(x=>x.id===id));
+ case 'removeMany':return dialog('Remove input?','<p>This also removes its calculation from the rule.</p>'+actions('Remove input','',true),()=>change(()=>{
+  s.savedLists=(s.savedLists||[]).filter(i=>i.id!==id);
+  K.walk(s.root,(x,p)=>{if(x?.id===id)K.put(s,p,null)});
+  delete values[id]
+ },{removeId:id,withSamples:true}));
+ case 'editList':return listEditor(undefined,s.savedLists.find(x=>x.id===id));
+ case 'removeList':return change(()=>s.savedLists=s.savedLists.filter(x=>x.id!==id));
+ case 'example':return useExample(id);
+ case 'examples':return showExamples();
+ case 'saveExit':return saveCopy(true);
+ case 'calculate':{
+  if(k==='total'||k==='fx'||k==='days'){
+   const original=s.root,available=storedLists();s.root=null;
+   try{
+    const saved=available.filter(x=>(x.t==='number'||K.cash(x.t))&&(!x.fixedRows||x.fixedRows.length));
+    if(k==='total'&&saved.length)return dialog('Sum','<div class="list">'+saved.map(x=>'<button data-act="useSaved" data-id="'+x.id+'">'+e(x.name)+'<small>'+e(K.types[x.t])+'</small></button>').join('')+'<button data-act="freshList">Enter other values</button></div>');
+    return configure('',k)
+   }finally{s.root=original}
+  }
+  return change(()=>s.root=k==='halfUp'?{...K.fresh(k),basis:'ask'}:K.fresh(k))
+ }
+ case 'freshList':return listEditor('',null);
+ case 'useSaved':{
+  const input=storedLists().find(x=>x.id===id);
+  if(input.aggregate)return combine(id,undefined,true);
+  return listEditor('',input)
  }
  case 'absent':return insert(b.dataset.path,'empty');
  case 'guide':return advice();
@@ -831,18 +1250,33 @@ function click(b){
   page.querySelectorAll('[data-list="'+id+'"] input')[act==='addRow'?(values[id].length-1)*(page.querySelectorAll('[data-list="'+id+'"] input').length/values[id].length):0]?.focus();
   return
  }
- case 'custom':return configure(where,K.at(s,where).k,true);
+ case 'custom':if(K.at(s,where).aggregate)return inputForm(K.at(s,where).id,undefined,K.at(s,where));return configure(where,K.at(s,where).k,true);
  case 'clearRule':{
   undo.push(snapshot());if(undo.length>100)undo.shift();redo=[];
-  s.savedLists=[...(s.savedLists||[]),...K.features(s).lists.map(n=>structuredClone(n))];
+  s.savedLists=storedLists();
   s.root=null;refresh();message('Rule cleared. Your inputs are still here. Use Undo to restore the rule.');return
  }
  case 'new':if(!s.root&&!s.inputs.length&&!s.name&&!s.out&&!cases.length&&!examples.length&&!s.savedLists?.length)return message('This function is already blank.');
-  return dialog('Start again?','<p>Clear this function, its inputs and test examples. Saved drafts stay in Library → Functions. You can undo this here.</p>'+actions('Start blank'),()=>{
-   undo.push(snapshot());if(undo.length>100)undo.shift();redo=[];s=K.blank();cases=[];values={};examples=[];more=false;pop.close();refresh()
+  return dialog('Start a blank function?',
+   '<div class="resetSummary"><p>This clears the current function’s name, inputs, rule, output and test examples.</p>'+
+   '<p><strong>Saved drafts stay in Library → Functions.</strong><br>Use Undo in this tab to restore your work.</p></div>'+
+   '<div class="formActions resetActions"><button type="button" data-act="close" autofocus>Cancel</button><button type="submit">Clear function</button></div>',()=>{
+   undo.push(snapshot());if(undo.length>100)undo.shift();redo=[];s=K.blank();s.root=decisionRoot();fixedValues.length=0;cases=[];values={};examples=[];more=false;pop.close();refresh()
   });
  case 'undo':return historyStep(undo,redo);
  case 'redo':return historyStep(redo,undo);
+ case 'reviewResult':{
+  if(!outcome)return;
+  outcome.review=b.textContent;
+  const open=$('#flow details')?.open;
+  showTest();
+  if(open&&$('#flow details'))$('#flow details').open=true;
+  if(outcome.review==='No'){
+   $('.prediction').open=true;
+   ($('#want')||$('#expect'))?.focus()
+  }else $('#source [aria-pressed=true]')?.focus();
+  return
+ }
  case 'again':return visual(outcome,true);
  case 'close':return pop.close();
  case 'name':case 'out':{
@@ -857,26 +1291,42 @@ function click(b){
   const paths=[];K.walk(s.root,(n,p)=>{if(n?.id===id)paths.push(p)});
   const remove=()=>change(()=>{s.inputs=s.inputs.filter(x=>x.id!==id);paths.forEach(p=>K.put(s,p,null))});
   if(!paths.length)return remove();
-  return dialog('Remove '+name(id)+'?','<p>This also clears its uses in the rule.</p>'+actions('Remove input'),remove)
+  return dialog('Remove '+name(id)+'?','<p>This also clears its uses in the rule.</p>'+actions('Remove input','',true),remove)
  }
+ case 'editValue':return editNode(b.dataset.path);
+ case 'moreValues':return dialog('Create a calculation','<div class="list">'+[...K.math,'halfUp','fx','days','total'].filter(op=>fits().pick(b.dataset.path,op).ok).map(op=>'<button data-act="choose" data-k="'+op+'">'+e(K.labels[op])+'</button>').join('')+'</div>');
  case 'slot':return options(drop);
  case 'operator':return insert(b.dataset.path,k);
  case 'join':return joinChoices(b.dataset.path);
- case 'link':return apply(joinRule(where,k,b.dataset.inner));
+ case 'link':{
+  const result=joinRule(where,k,b.dataset.inner);
+  if(result.ok){const rule={root:result.root},p=where+'1';K.put(rule,p,b.dataset.inner?{k:b.dataset.inner,a:[K.fresh('eq'),K.fresh('eq')]}:K.fresh('eq'));result.root=rule.root}
+  return apply(result)
+ }
  case 'compareInput':return compareInput(where,id);
  case 'useComparison':return apply(comparison(where,id,k));
- case 'node':return editNode(from);
+ case 'answer':return apply(fits().replace(b.dataset.path,{k:'fixed',t:'boolean',v:b.dataset.answer,a:[]}));
+ case 'removeDecision':return removeDecision(b.dataset.path);
+ case 'node':return K.at(s,from).k==='ref'?replaceValue(from,b):editNode(from);
  case 'extend':return options('',true);
  case 'wrap':return options(where,true);
  case 'replace':return options(where);
- case 'choose':return k==='input'?inputForm(undefined,where):insert(where,k);
+ case 'choose':{
+  const path=where;
+  if(k==='fixed'||k==='input')return fromChoice(()=>k==='fixed'?insert(path,k):inputForm(undefined,path),()=>options(path));
+  return insert(path,k);
+ }
  case 'fixed':return fixed(where);
  case 'switch':case 'keep':{
   const old=K.at(s,where),result=fits().replace(where,act==='keep'?old.a[i]:{...old,k});
   if(result.ok)return change(()=>s.root=result.root);
   pop.close();return message(result.reason)
  }
- case 'clear':return change(()=>K.put(s,where,null));
+ case 'clear':return change(()=>{
+  const parent=where&&K.at(s,where.slice(0,-1));
+  if(parent&&K.logic.includes(parent.k))K.put(s,where.slice(0,-1),parent.a[where.endsWith('0')?1:0]);
+  else K.put(s,where,predicateSlot(where)?K.fresh('eq'):null)
+ });
 
  case 'scale':return roundDialog(where);
  }
@@ -895,7 +1345,7 @@ const help={
  divide:'Divide the first value by the second. The second value cannot be zero.',
  min:'Return the lower of two values. Use this to cap an amount.',max:'Return the higher of two values. Use this to set a minimum.',
  halfUp:'Round an amount, a number or a rate. For rates, choose the displayed percentage or the decimal rate.',
- total:'Add up a list, optionally applying a rate to each row.',days:'Count weekdays after the start date, skipping the dates you enter.',
+ total:'Sum, optionally applying a rate to each row.',days:'Count weekdays after the start date, skipping the dates you enter.',
  fx:'Convert an amount using the new currency per unit of the original currency.',
  empty:'Return no result. This is different from returning zero.',fixed:'Use the same value in every test.'
 };
@@ -913,6 +1363,7 @@ function showTip(ev){
  const k=n?.k||el.dataset.pick||el.dataset.k;
  const input=s.inputs.find(i=>k==='ref:'+i.id||i.id===n?.id);
  const explanation=input?input.name+' · '+K.types[input.t]+'. Use this value in your rule.':
+  k?.startsWith('literal:')?'Drag to a space in the rule, or click a space and choose this value.':
   k?.startsWith('saved:')?help.total:el.dataset.act==='join'?'Combine this condition with another using And or Or.':
   el.dataset.act==='clearRule'?'Keep inputs, output name and examples. Undo restores the rule.':help[k];
  if(!explanation)return;
@@ -939,6 +1390,10 @@ window.addEventListener('scroll',()=>{
  hideTip()
 },true);window.addEventListener('resize',hideTip);
 
+document.addEventListener('change',ev=>{
+ const p=ev.target.dataset.compare;
+ if(p!==undefined)return apply(fits().replace(p,{...K.at(s,p),k:ev.target.value}))
+});
 document.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-act],[data-pick]');
  if(ignore&&ev.detail){ev.preventDefault();return}
@@ -966,7 +1421,8 @@ function markTargets(d){
    d.targets.set(el,{ok:true,compare:ref});
    el.classList.add('eligible');return
   }
-  const option=d.pick?check.pick(p,d.pick):check.move(d.from,p);
+  const option=d.pick?.startsWith('literal:')?fixedPlacement(check,p,fixedValues[d.pick.slice(8)]):
+   d.pick?check.pick(p,d.pick):check.move(d.from,p);
   d.targets.set(el,{ok:option.ok,reason:option.reason});
   el.classList.toggle('eligible',option.ok)
  })
@@ -1012,6 +1468,7 @@ function end(ev){
  const p=d.over.dataset.drop;
  const compare=d.targets.get(d.over)?.compare;
  if(compare){ignore=false;return compareInput(p,compare)}
+ if(d.pick?.startsWith('literal:'))return apply(fixedPlacement(fits(),p,fixedValues[d.pick.slice(8)]));
  if(d.pick)return insert(p,d.pick);
  const result=fits().move(d.from,p);
  if(result.ok)change(()=>s.root=result.root)

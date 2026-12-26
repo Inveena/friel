@@ -1,4 +1,4 @@
-window.FrielLabels=Object.freeze({library:'Library',compose:'Design Studio',export:'View code',testTitle:'Tests',testAction:'Tests',create:'Create contract'});
+window.FrielLabels=Object.freeze({library:'Library',compose:'Design Studio',export:'Generate code',testTitle:'Tests',testAction:'Tests',create:'Create contract'});
 window.FrielViewHistory=(()=>{
  const views=new Set(['home','composition','run','logic','rune','catalogue']);
  const uuid=value=>typeof value==='string'&&/^[a-f0-9-]{36}$/.test(value)?value:null;

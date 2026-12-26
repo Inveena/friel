@@ -278,7 +278,7 @@ public final class ConnectedRuneExecution {
             s.append(" as ").append(typeName(binding.path("type").asText())).append(")");
           }
         }
-        case "count", "sum", "onlyElement" -> {
+        case "count", "sum", "min", "max", "onlyElement" -> {
           s.append("(");
           append(e.path("value"), s, map);
           s.append(" then ").append(k.equals("onlyElement") ? "only-element" : k).append(")");

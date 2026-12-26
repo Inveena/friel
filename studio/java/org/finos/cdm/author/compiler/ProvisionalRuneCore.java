@@ -104,6 +104,8 @@ final class ProvisionalRuneCore {
         Set<String> expected=new HashSet<>();for(JsonNode d:fn.definition().path("step").path("rune").path("localTypes"))expected.add("T_"+compact(d.path("id").asText()));
         expected.add("F_"+compact(fn.definition().path("step").path("id").asText()));
         if(fn.profile()>0){if(!fn.definition().path("step").path("rune").path("inputs").isEmpty())expected.add("InputValues");expected.add("OutputValue");}
+        if (fn.profile()==7 && HybridRounding.required(source) && source.endsWith(HybridRounding.DECLARATION))
+            expected.add(HybridRounding.NAME);
         Set<String> seen=new HashSet<>();List<int[]> removed=new ArrayList<>();
         for(int i=0;i<spans.size();i++){
             String id=ids.get(i);if(!expected.contains(id)||!seen.add(id))throw failure("EXPORT-CORE-001","Unexpected or duplicate approved source declaration.");

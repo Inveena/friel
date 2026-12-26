@@ -1,105 +1,36 @@
 # Friel Community
 
-**Build and test contract rules without writing code.** Record the facts, describe how the contract treats them and follow a test case through each decision. When you are satisfied with the results, you can approve and export the generated Rune code.
+**Friel Community 1.0.0 for Apple silicon (Build 37)** is signed by Inveena Limited and notarised by Apple. The minimum deployment target is macOS 27.2. Testing took place on macOS 27.3.1. Native use on 27.2 remains unverified.
 
-[Try the five-minute walkthrough](guide/README.md) · [Build your first calculation](QUICKSTART.md) · [Give feedback](#give-feedback)
+[Download the Mac ZIP](https://github.com/Inveena/friel/releases/download/v1.0.0/Friel-Community-1.0.0-macOS-arm64.zip) · [Installation, backup and recovery](https://github.com/Inveena/friel/blob/v1.0.0/MAC.md) · [SHA-256 checksums](https://github.com/Inveena/friel/releases/download/v1.0.0/SHA256SUMS.txt) · [Matching source and notices](https://github.com/Inveena/friel/releases/download/v1.0.0/Friel-Community-1.0.0-macOS-arm64-sources-notices.zip)
 
-## Get Friel 0.5.4
+Mac ZIP SHA-256 `6bb9ef9b1bfce477eb012cb55fb7680a3456688dc73b7f56439e89f9158611dd`
 
-| Platform | How to start |
-| --- | --- |
-| **Windows 11 · Intel or AMD x64** | [Download the public beta](https://github.com/Inveena/friel/releases/tag/v0.5.4-windows-beta.2) · [Installation and removal](windows/README.md) |
-| **Mac · Apple silicon · macOS 27.2+** | [Download the public beta](https://github.com/Inveena/friel/releases/tag/v0.5.4-macos-beta.1) · [Installation and removal](MAC.md) |
-| **Any browser** | [See the worked example](guide/README.md) without installing anything. |
+## Author and review a rule
 
-> **Use fictional data only.** The Mac beta is signed and notarised. The Windows beta is unsigned. Stop if you see a security warning and keep your protections enabled. Read the [code signing policy](#code-signing-policy).
+- Define a fixed value in the sidebar and select or drag it into a position, or enter it directly in the rule. Only values placed in a saved rule persist. They do not become test inputs.
+- Choose Yes or No as Boolean decision results. The result card shows progress while a test runs.
+- Open the same review from **Tests** or **Generate code**. Use **View Rune** to inspect a draft. Generated Rune uses short type names where unambiguous.
+- Check the inputs, actual result and untested alternatives. Marking or flagging a result is optional. **Approve for export** applies to the current version. Downloading the approved package is a separate action.
 
-## When does a shortfall trigger a payment?
+A valid saved contract can be downloaded as an unapproved draft at any time. Approval requires one successful whole-contract test reproduced by the generated Rune for this version. Expected results are optional. Resolve outstanding failures and mismatches before approving. You decide whether to test further outcomes.
 
-Suppose a contract requires the full shortfall to be paid once it reaches USD 100. A dispute suspends payment. With USD 150 already posted, what happens if exposure changes by one cent?
+Use fictional examples only. Verification covers the cases run. It does not establish legal correctness or completeness. This standalone edition uses its own generated types.
 
-| Exposure | In dispute? | Payment | Why |
-| ---: | :---: | ---: | --- |
-| USD 249.99 | No | USD 0 | The shortfall is below the threshold. |
-| USD 250 | No | USD 100 | The entire shortfall becomes payable. |
-| USD 250 | Yes | USD 0 | The dispute takes priority. |
+## Existing installations
 
-1. **Observe** records exposure, the amount posted and whether there is a dispute.
-2. **Determine** calculates the shortfall. A second step applies the dispute and threshold rules.
-3. **Test** the three cases above. Enter your expected payment first, then compare it with the result.
+Keep your previous installation and an offline backup of its library. Open this app in a separate writable folder. Leave macOS security protections enabled. This release supersedes [Mac beta 1](https://github.com/Inveena/friel/releases/tag/v0.5.4-macos-beta.1). Windows 1.0 has not been qualified and is not included. The separate [unsigned Windows beta 2](https://github.com/Inveena/friel/releases/tag/v0.5.4-windows-beta.2) remains available.
 
-![Function Builder showing the dispute exception and the USD 100 threshold](guide/Call.png)
+## Source and build
 
-<details>
-<summary>See how the shortfall is calculated and the payment is checked</summary>
+This tag is the Mac Build 37 source snapshot. The companion ZIP also contains dependency sources and notices. The 245 files in SOURCE.sha256 are unchanged from the build inputs. The developer preview wording in NOTICE and THIRD_PARTY.md refers to the earlier source distribution. The packaged version is 1.0.0 (37). See LICENSE, LICENSES, NOTICE and THIRD_PARTY.md for terms.
 
-![Shortfall calculation with a zero floor](guide/Shortfall.png)
+Use Apple silicon, Apple command line tools with Swift and codesign, Homebrew OpenJDK 21.0.12.1 (javac, jar and jlink) and Homebrew Python 3.12.14 (framework). From the source root, verify the manifest and build in a fresh directory with the pinned libraries from Maven Central.
 
-![Test of the USD 100 payment at the threshold](guide/call-Boundary.png)
-
-</details>
-
-[Follow the example step by step](guide/README.md)
-
-## What verification means
-
-Friel independently compiles and runs the generated Rune code with your test inputs. A successful comparison shows that the two calculations agree on those cases. You still need to check the rule against the agreement and decide which other cases matter. A preview alone cannot qualify code for export.
-
-## Privacy and offline use
-
-Your work stays on your computer. On Mac, Friel opens in its own window. On Windows, it opens in your browser. Both work offline once installed. You do not need an AI account or API key. Quit the desktop app when finished. Closing the window or browser tab alone leaves the service running. [Read the security guidance](SECURITY.md).
-
-## Give feedback
-
-[Report a problem](https://github.com/Inveena/friel/issues/new?template=bug.md) with a short fictional example, the expected result and what happened. GitHub issues are public. For a blocked installation, tell us your operating system version and the warning text. Omit names, private paths and launch links. [Report security concerns privately](SECURITY.md).
-
-## For developers
-
-[Windows build and tests](windows/README.md#developer-build) · [Function Kit](function-kit/README.md) · [Contributing](CONTRIBUTING.md) · [Release checks](RELEASE.md) · [Automated checks](https://github.com/Inveena/friel/actions/workflows/windows.yml)
-
-## Build from a fresh checkout
-
-To build the Mac app from source, use a new writable folder and the following tools on your PATH.
-
-| Requirement | Configuration used for this preview |
-| --- | --- |
-| Apple silicon Mac | macOS 27.2 with Apple command line tools, Swift 6.4.4 and codesign |
-| Java | Homebrew OpenJDK 21.0.12.1 with javac, jar and jlink |
-| Python | Homebrew Python 3.12.14 framework build, available as python3 |
-| Checks | Node.js 20 and the system curl |
-
-The compiler version matters. A different compiler can produce different bytes. The build checks the exact Function Kit library digest and stops on a mismatch. Use the tested toolchain and investigate the difference before changing any pins. Other platforms and Python framework layouts have not been qualified.
-
-From the root of the repository, run the following command once with an internet connection.
-
-~~~sh
+```sh
+shasum -a 256 -c SOURCE.sha256
 python3 -B function-kit/build.py
-~~~
-
-This fetches [39 pinned Java libraries](function-kit/dependencies.lock.json) directly from Maven Central into `function-kit/build/lib`, checks each SHA-256 and builds the Function Kit. All remaining steps can run offline. Use a fresh output path for each app build.
-
-~~~sh
-python3 -B check.py --offline-cache function-kit/build/lib --native
-node tests/conditional-rules.cjs
 python3 -B desktop/build.py --offline-cache function-kit/build/lib --out 'dist/Friel Community.app'
-~~~
+```
 
-The checks use disposable data. They exercise both supported test profiles, save and reopen two connected steps, compare native calculations with compiled Rune and retrieve a simulated approved export. Three units should cost 24 and zero units should cost zero. The JavaScript test checks generated rules against another evaluator. It does not run Rune.
-
-Open your locally built app in Finder and follow the [first exercise](QUICKSTART.md). The app opens a dedicated Mac window connected to a local service. Leave macOS protections enabled. A locally signed build is for testing on the build machine. Keep the entire `dist` directory private.
-
-## Licence
-
-The original Friel Community code is offered under the [Apache License 2.0](LICENSE). Read [NOTICE](NOTICE) and [third-party terms](THIRD_PARTY.md) for the exceptions, including font, icon, currency and branding information. This repository contains no Java dependency binaries or bundled runtimes.
-
-## Code signing policy
-
-The Mac beta is signed by Inveena Limited and notarised by Apple.
-
-This Windows beta is **unsigned**. We are seeking free signing for future builds. The following attribution applies only to future releases explicitly identified as signed through the programme.
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org/).
-
-[Inveena](https://github.com/Inveena) repository maintainers author and review changes. Inveena organisation owners approve signing requests. External contributions require review. Project members must use multi-factor authentication.
-
-**Privacy.** Friel Community runs locally. It uses a local browser connection and does not send contract data or telemetry to Inveena. Downloads, external links and Windows security checks may use the network. Keep launch links, saved work and exports private. Use fictional data only.
+The local build has a local signature. Publisher signing, hardened runtime, timestamps, inventory updates, notarisation and stapling are separate steps.

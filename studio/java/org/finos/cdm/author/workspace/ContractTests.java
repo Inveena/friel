@@ -145,7 +145,7 @@ public final class ContractTests implements AutoCloseable {
       .put("createdAt",claim.path("createdAt").asText())
       .put("sourceRevision",claim.path("schema").path("sourceRevision").asInt())
       .put("definitionHash",claim.path("schema").path("sourceHash").asText());
-    if(!claim.path("draft").hasNonNull("expectation"))item.put("exploratory",true);
+    if(!claim.path("draft").hasNonNull("expectation")&&!ContractTestEvidence.OBSERVED.equals(claim.path("reviewMode").asText()))item.put("exploratory",true);
     if(claim.path("draft").has("variationOf"))item.set("variationOf",claim.path("draft").path("variationOf"));
     for(String field:List.of("batchId","replacesTest"))if(claim.path("draft").has(field))
      item.set(field,claim.path("draft").path(field));
@@ -443,6 +443,10 @@ public final class ContractTests implements AutoCloseable {
    claimed.set("draft",draft);claimed.set("schema",s);
    if(adapter!=null&&!ContractTestScope.local(s))adapter.capture(claimed,s,draft);
    if(pre.has("inputError"))claimed.set("inputError",pre.path("inputError"));
+   // Mark only new, manual whole-contract submissions. Historical reports replay unchanged.
+   if(kind.equals("composer-workflow") && s.has("testScope") && !ContractTestScope.local(s)
+       && !draft.hasNonNull("expectation") && !draft.has("variationOf") && !draft.has("batchId"))
+    claimed.put("reviewMode", ContractTestEvidence.OBSERVED);
    claimed.set("evidencePlan",ContractTestEvidence.freeze(claimed));
    write(ticket,claimed,true);return dispatch(read(ticket));
   }}}

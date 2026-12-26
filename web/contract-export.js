@@ -21,5 +21,5 @@
   return downloadFile('/api/workbench/logic-review/'+encodeURIComponent(id)+'/download-rune',
     {definitionHash:receipt.definitionHash,approvalHash:receipt.contentHash,artifact},receipt.downloads[artifact].filename,stillCurrent);
  }
- window.FrielContractExport=Object.freeze({api,downloadTested,reconnectRead});
+ window.FrielContractExport=Object.freeze({api,downloadFile,downloadTested,reconnectRead});
 })();

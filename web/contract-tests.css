@@ -31,3 +31,14 @@
   .ct-page .ct-result > .test-result-inspector > .test-result-back { margin-inline: .7rem; }
 }
 .ct-draft>label select[aria-label="Test scope"]{display:block;box-sizing:border-box;width:100%;max-width:500px;margin:7px 0;font-weight:400}
+
+.fr-feedback{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:16px}
+.fr-feedback [aria-pressed=true]{color:white;background:#155541}
+#named-test-inspector-outcome .test-result-value{align-items:center;gap:12px}
+#named-test-inspector-outcome .test-result-value>*{margin-block:0}
+#named-test-inspector-outcome [hidden]{display:none!important}
+#named-test-inspector-outcome .test-result-value>.ct-progress,
+#named-test-inspector-outcome .ct-proof{font-size:14px;font-weight:550;line-height:1.45;overflow-wrap:anywhere}
+#named-test-inspector-outcome .ct-progress::before{flex:none}
+#named-test-inspector-outcome .ct-proof{display:flex;flex-basis:100%;align-items:center;gap:9px}
+#named-test-inspector-outcome .ct-proof:not(.ct-error){color:#205640}

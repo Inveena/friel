@@ -47,6 +47,9 @@ public final class ValueRuneExecution {
         text.append("    set result:\n        ");append(r.path("set").path("expression"),text,map);text.append("\n");
         for(JsonNode add:r.path("additions")){text.append("    add result:\n        ");append(add.path("expression"),text,map);text.append("\n");}
         checks(r.path("postconditions"),"post-condition",text,map);
+        if (org.finos.cdm.author.compiler.HybridRounding.ENABLED &&
+                r.findValues("kind").stream().anyMatch(x -> "halfUp".equals(x.asText())))
+            text.append("\n").append(org.finos.cdm.author.compiler.HybridRounding.DECLARATION);
         return new Source(text.toString(),ns+".functions."+name,map);
     }
     static String typeName(String type){return ValueDefinitions.TYPES.contains(type)?type:"T_"+type.replace("-","");}
@@ -68,7 +71,7 @@ public final class ValueRuneExecution {
         else switch(k){
             case "field"->{if(e.path("value").path("kind").asText().equals("self"))s.append(symbol("v",e.path("fieldId")));else{s.append("(");append(e.path("value"),s,map);s.append(" -> ").append(symbol("v",e.path("fieldId"))).append(")");}}
             case "item"->{if(groupBindings.containsKey(e.path("itemId").asText())){s.append(groupBindings.get(e.path("itemId").asText()));break;}JsonNode binding=caseBindings.get(e.path("itemId").asText());if(binding==null)s.append(symbol("item",e.path("itemId")));else{s.append("(");append(binding.path("value"),s,map);s.append(" as ").append(typeName(binding.path("type").asText())).append(")");}}
-            case "count","sum","onlyElement"->{s.append("(");append(e.path("value"),s,map);s.append(" then ").append(k.equals("onlyElement")?"only-element":k).append(")");}
+            case "count","sum","min","max","onlyElement"->{s.append("(");append(e.path("value"),s,map);s.append(" then ").append(k.equals("onlyElement")?"only-element":k).append(")");}
             case "group" -> {
                 String item=symbol("item",e.path("itemId")),group=symbol("item",e.path("groupId"));
                 StringBuilder key=new StringBuilder();append(e.path("key"),key,J.createArrayNode());
@@ -101,7 +104,7 @@ public final class ValueRuneExecution {
         }m.put("endOffset",s.length());
     }
     /** Materialise the declared record before a list operation, avoiding wildcard capture in Rune10.10 generated Java. */
-    private void appendListSource(JsonNode source,StringBuilder s,ArrayNode map){JsonNode info=expressionTypes.path(source.path("nodeId").asText()),d=LocalTypes.declaration(emittingLocals,info.path("type").asText());if(d==null||!d.path("kind").asText().equals("record")){append(source,s,map);return;}
+    private void appendListSource(JsonNode source,StringBuilder s,ArrayNode map){JsonNode info=expressionTypes.path(source.path("nodeId").asText()),d=LocalTypes.declaration(emittingLocals,info.path("type").asText());if(d==null||!d.path("kind").asText().equals("record")||LocalTypes.directMoneyInput(source,info,d)){append(source,s,map);return;}
         String item="material_"+source.path("nodeId").asText().replace("-","");s.append("(");append(source,s,map);s.append(" then extract ").append(item).append(" [ ").append(typeName(d.path("id").asText())).append(" { frielPresent: True");boolean first=false;
         for(JsonNode f:d.path("fields")){if(++emittedNodes>8192||s.length()>1048576)throw new IllegalArgumentException("The expanded native source exceeds the bounded generation limit");if(!first)s.append(", ");first=false;s.append(LocalTypes.property(d,f)).append(": (").append(item).append(" -> ").append(symbol("v",f.path("id"))).append(")");}s.append(" } ])");}
     private void appendOperand(JsonNode e,StringBuilder s,ArrayNode map,boolean numeric){boolean widen=numeric&&expressionTypes.path(e.path("nodeId").asText()).path("type").asText().equals("int");if(widen)s.append("(");append(e,s,map);if(widen)s.append(" + 0.0)");}

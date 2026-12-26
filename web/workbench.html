@@ -874,7 +874,6 @@ body[data-library-trash=true] :is(.fr-paths,#fr-recent){display:none}
 #library-items .contracts-table{font-size:14px;color:var(--ui-ink)}
 #create-dialog{border:1px solid var(--fr-line);border-radius:18px;padding:24px;max-width:min(90vw,480px);box-sizing:border-box;color:var(--ui-ink)}
 #create-dialog :is(input,button){border-radius:8px;min-height:var(--fr-target)}
-#create-dialog::backdrop{background:#071f1936;backdrop-filter:blur(3px)}
 .fr-build .fr-issues h3{font-size:15px;margin:18px 0 6px}
 .fr-issues article{border-top:1px solid var(--fr-line);padding:12px 0;font-size:14px}
 .fr-issues article p{margin:4px 0}
@@ -1598,8 +1597,6 @@ body.f-library #composer-start{display:grid !important;grid-template-columns:min
  .f-library #library-items .contracts-controls{grid-column:2 !important;max-width:100% !important;margin-top:24px !important;flex-wrap:wrap !important}
  .f-library #library-items .contracts-controls:has(.contracts-bulk:not([hidden])){grid-column:1/-1 !important}
 }
-#create-dialog[open]{width:min(718px,calc(100vw - 36px)) !important;padding:0 !important;background:transparent !important;border:0 !important;box-shadow:none !important;max-height:calc(100dvh - 96px) !important;margin:clamp(95px,21vh,194px) auto auto !important}
-#create-dialog::backdrop{background:var(--f-bg) !important;top:var(--f-head) !important;backdrop-filter:none !important}
 #create-form{display:flex !important;flex-direction:column !important;gap:24px !important;padding:0 !important;position:relative !important;background:none !important}
 #create-heading{font-size:36px !important;letter-spacing:-.045em !important;text-align:left !important;line-height:1.24 !important;margin:0 0 37px !important}
 #create-form::before{content:"" !important;position:absolute !important;inset:72px 0 0 !important;z-index:-1 !important;background:white !important;border:1px solid var(--f-line) !important;border-radius:14px !important;box-shadow:var(--f-shadow) !important}
@@ -1619,7 +1616,6 @@ body.f-library #composer-start{display:grid !important;grid-template-columns:min
  #f-launch .fr-paths button>span{margin-bottom:14px !important}
  #f-saved{padding:20px !important;font-size:17px !important}
  #f-launch{padding-top:34px !important}
- #create-dialog[open]{margin-top:78px !important}
  #create-form .stack,#create-form .actions{margin-inline:16px !important;flex-wrap:wrap !important}
  #create-heading{font-size:26px !important;min-height:46px !important}
  #library-items .contracts-controls,.contracts-tabs{flex-wrap:wrap !important;gap:7px !important}
@@ -1636,7 +1632,6 @@ body:not([data-view=home]):not([data-workspace-home=true]) #composer-start{displ
 #library-search{width:clamp(160px,20vw,288px) !important}
 #library-filter{width:172px !important}
 #library-progress-items th:last-child{color:transparent !important}
-#create-dialog[open]{max-width:718px !important}
 @media(max-width:1019px){#library-items .contracts-controls{flex-wrap:wrap !important;justify-content:flex-start !important;max-width:100% !important;margin-top:16px !important}}
 @media(max-width:600px){
  #library-items .contracts-controls label,#library-items .contracts-controls :is(#library-search,#library-filter){width:100% !important;max-width:100% !important}
@@ -1930,7 +1925,7 @@ dialog.native-context.f-step-name:has(.one-start){margin:auto !important}
 
 
 [hidden]{display:none!important}
-}</style><link rel="stylesheet" href="/assets/community.css"><script src="/assets/community-messages.js" defer></script><script src="/assets/ui-labels.js" defer></script><script src="/assets/local-functions.js" defer></script><script src="/assets/collection-functions.js" defer></script><script src="/assets/structured-functions.js" defer></script><script src="/assets/scalar-functions.js" defer></script><script src="/assets/workspace-shell.js" defer></script><script src="/assets/test-presentation.js" defer></script><script src="/assets/contract-tests.js" defer></script><script src="/assets/contract-logic-review.js" defer></script><script src="/assets/value-presentation.js" defer></script><script src="/assets/workflow-ui.js" defer></script><script src="/assets/community-status.js"></script><script src="/assets/blocks-core.js" defer></script><script src="/assets/visual-studio.js" defer></script><script src="/assets/step-picker.js" defer></script><script src="/assets/native-composition.js" defer></script><script src="/assets/zoom.js" defer></script><script src="/assets/community.js" defer></script></head>
+}</style><link rel="stylesheet" href="/assets/community.css"><link rel="stylesheet" href="/assets/dialogs.css"><script src="/assets/dialogs.js" defer></script><script src="/assets/community-messages.js" defer></script><script src="/assets/ui-labels.js" defer></script><script src="/assets/local-functions.js" defer></script><script src="/assets/collection-functions.js" defer></script><script src="/assets/structured-functions.js" defer></script><script src="/assets/scalar-functions.js" defer></script><script src="/assets/workspace-shell.js" defer></script><script src="/assets/test-presentation.js" defer></script><script src="/assets/contract-export.js" defer></script><script src="/assets/rune-workspace.js" defer></script><script src="/assets/contract-tests.js" defer></script><script src="/assets/contract-logic-review.js" defer></script><script src="/assets/value-presentation.js" defer></script><script src="/assets/workflow-ui.js" defer></script><script src="/assets/community-status.js"></script><script src="/assets/blocks-core.js" defer></script><script src="/assets/visual-studio.js" defer></script><script src="/assets/step-picker.js" defer></script><script src="/assets/native-composition.js" defer></script><script src="/assets/zoom.js" defer></script><script src="/assets/community.js" defer></script></head>
 <body class="premium-ui composer-canvas-layout community" data-view="home" data-stage="start"><header class="bar"><a href="/" class="mark" aria-label="Friel"><img src="/assets/friel-logo.png" alt="Friel"></a><span class="edition-title">Community</span><div id="title-block" hidden><strong id="composer-contract-name"></strong><button id="rename-contract">Rename</button></div><span id="status" role="status"></span></header>
 <main id="main-content" tabindex="-1">
  <section id="library" hidden>
@@ -1948,7 +1943,7 @@ dialog.native-context.f-step-name:has(.one-start){margin:auto !important}
   </dialog>
  </section>
  <section id="studio" hidden>
- <nav id="contract-nav" class="contract-nav" aria-label="Contract"><button id="view-home">Library</button><button id="view-composition" aria-current="page">Design Studio</button><button id="workflow-test" class="workflow-test"><span class="workflow-test-label">Tests</span></button><button id="workflow-rune">View code</button></nav>
+ <nav id="contract-nav" class="contract-nav" aria-label="Contract"><button id="view-home">Library</button><button id="view-composition" aria-current="page">Design Studio</button><button id="workflow-test" class="workflow-test"><span class="workflow-test-label">Tests</span></button><button id="workflow-rune">Generate code</button></nav>
  <div id="content"><fieldset id="editor-fields" class="editor-fields"><section class="visual-workspace" aria-labelledby="visual-heading">
             <div class="navigator-head">
               <div class="navigator-title">

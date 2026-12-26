@@ -33,4 +33,17 @@ public final class LocalTypes {
     private static void dateText(String value){if(!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")||value.startsWith("0000"))throw new IllegalArgumentException();}
     private static void timeText(String value){if(!value.matches("[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\\.[0-9]{1,9})?)?"))throw new IllegalArgumentException();}
     public static String temporalText(String type,Object value){if(type.equals("date"))return ((com.rosetta.model.lib.records.Date)value).toLocalDate().toString();return value.toString();}
+
+    // Rune 10.10 and Java 21 accept direct filtering/projection of a required
+    // Friel Money list. Other record shapes still need wildcard materialisation.
+    static boolean directMoneyInput(JsonNode source,JsonNode info,JsonNode record){
+        return "reference".equals(source.path("kind").asText()) && info.path("many").asBoolean()
+            && info.path("min").asInt()==1
+            && record.path("id").asText().equals("87c21e55-2abe-427d-9ca2-000000000003")
+            && record.path("fields").size()==2
+            && record.at("/fields/0/id").asText().equals("87c21e55-2abe-427d-9ca2-000000000004")
+            && record.at("/fields/0/type").asText().equals("number")
+            && record.at("/fields/1/id").asText().equals("87c21e55-2abe-427d-9ca2-000000000005")
+            && record.at("/fields/1/type").asText().equals("87c21e55-2abe-427d-9ca2-000000000001");
+    }
 }

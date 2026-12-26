@@ -240,8 +240,11 @@ public final class ContractExports {
         java.util.List<JsonNode> declared=new java.util.ArrayList<>();
         pack.path("functions").forEach(declared::add);pack.path("coordinatorTypes").forEach(declared::add);
         for(JsonNode fn:declared){
-            for(JsonNode t:fn.path("localTypes"))if(types.add(fn.path("namespace").asText()+"/"+t.path("id").asText())){ObjectNode local=t.deepCopy();local.put("exportNamespace",fn.path("namespace").asText());locals.add(local);}
+            // Shared declarations, including their fields, belong to the owner.
+            boolean shared=fn.has("aliasNamespace")||fn.has("measureNamespace");
+            if(!shared)for(JsonNode t:fn.path("localTypes"))if(types.add(fn.path("namespace").asText()+"/"+t.path("id").asText())){ObjectNode local=t.deepCopy();local.put("exportNamespace",fn.path("namespace").asText());locals.add(local);}
             for(JsonNode s:fn.path("symbolMappings"))if(symbolKeys.add(fn.path("namespace").asText()+"/"+s.path("symbolKind").asText()+"/"+s.path("declarationId").asText())){
+                if(shared&&Set.of("localType","field").contains(s.path("symbolKind").asText()))continue;
                 ObjectNode row=s.deepCopy();row.put("exportNamespace",fn.path("namespace").asText());row.remove("function");symbols.add(row);
             }
         }
@@ -293,6 +296,202 @@ public final class ContractExports {
         try{executor.execute(()->build(job,pack,check,false));}catch(RejectedExecutionException e){jobs.remove(job.id);throw new org.finos.cdm.author.function.RuneFunctions.Failure(429,"BUSY-001","An export check is already running.");}
         return job.state.deepCopy();
     }
+    /** Unverified source only. No review, test, job or approval records are created. */
+    private SortedMap<String,String> roundingFiles(SortedMap<String,String> files,ObjectNode invocation,String definitionHash)throws Exception {
+        var deps=new TreeMap<String,String>();
+        var sources=files.entrySet().stream().filter(e->e.getKey().endsWith(".rosetta")).map(Map.Entry::getValue).toList();
+        if(sources.stream().noneMatch(HybridRounding::required))return deps;
+        if(invocation.has("implementationModule"))throw failure("ROUND-PACKAGE","Use rounding in a standalone Rune contract.");
+        Path root=repository.resolve("p0-evidence");
+        var profile=JSON.readTree(root.resolve("authoring/RuneFunctionProfile-v5.json").toFile());
+        for(var lib:profile.path("dependencies"))deps.put(lib.path("path").asText(),lib.path("sha256").asText());
+        String namespaces=String.join("\n",sources.stream().map(t->"  - "+t.lines().findFirst().orElseThrow().substring(10)).distinct().toList());
+        files.put("tools/rune-config.yml","model:\n  name: Exported contract\n  defaultSerialisationFormat: RUNE_JSON\ndependencies:\ngenerators:\n  namespaces:\n"+namespaces+"\n");
+        files.put("tools/ProvisionalRuneCompile.java",Files.readString(root.resolve("src/test/compiler/ProvisionalRuneCompile.java")));
+        files.put("tools/runtime/ExportInvocation.java",Files.readString(root.resolve("src/test/compiler/ExportInvocation.java")));
+        files.put("tools/runtime/LocalTypes.java",Files.readString(root.resolve("src/main/java/org/finos/cdm/author/function/LocalTypes.java")));
+        files.put("tools/FrielBindings.java",HybridRounding.module(sources));
+        files.put("DEPENDENCIES.csv",Files.readString(root.resolve("DEPENDENCIES.csv")));
+        files.put("invocation.json",JSON.writerWithDefaultPrettyPrinter().writeValueAsString(invocation));
+        files.put("README.md","""
+            # Exact half-up rounding
+            This package uses Rune 10.10.0 and a Java helper for rounding. Keep the complete folder together.
+            With JDK 21 and a POSIX shell, run `sh build.sh` from a fresh extraction. It checks the files,
+            compiles the Rune and checks the injected operation with positive and negative ties offline.
+            To evaluate the contract, supply your own JSON object keyed by the external IDs in invocation.json.
+            Run `java -cp 'build/classes:lib/*' ExportInvocation invocation.json inputs.json result.json`.
+            Keep the generated FrielBindings module installed in any other caller. The default Rune stub is incomplete.
+            The helper rounds the exact numerator divided by the denominator once, away from zero on ties.
+            Precision ranges from 0 to 18 decimal places. Rune checks the route, divisor, range and units.
+            This local UAT package includes pinned libraries with upstream notices. See DEPENDENCIES.csv.
+            """);
+        files.put("build.sh","""
+            #!/bin/sh
+            set -eu
+            cd "$(dirname "$0")"
+            if command -v sha256sum >/dev/null; then sha256sum -c SHA256SUMS
+            else shasum -a 256 -c SHA256SUMS
+            fi
+            test ! -e build || { echo 'Use a fresh extraction.' >&2; exit 1; }
+            test "$(find lib rune tools -type f | wc -l)" -eq "$(grep -Ec '  (lib|rune|tools)/' SHA256SUMS)"
+            mkdir -p build/bootstrap build/generated build/classes
+            javac --release 21 -proc:none -cp 'lib/*' -d build/bootstrap tools/ProvisionalRuneCompile.java
+            java -Xss16m -Xmx1536m -cp 'build/bootstrap:lib/*' ProvisionalRuneCompile rune build/generated tools/rune-config.yml
+            cmp tools/FrielBindings.java build/generated/FrielBindings.java
+            find build/generated -name '*.java' > build/sources
+            javac --release 21 -proc:none -cp 'lib/*' -d build/classes @build/sources tools/runtime/*.java
+            java -cp 'build/classes:lib/*' friel.runtime.FrielBindings
+            """);
+        ObjectNode manifest=object().put("operation","friel.round-quotient-half-up/1").put("rune","10.10.0")
+            .put("java",21).put("binding","friel.runtime.FrielBindings").put("definitionHash",definitionHash)
+            .put("entry",invocation.path("entryClass").asText());
+        manifest.set("sources",sourceHashes(files));manifest.set("dependencies",JSON.valueToTree(deps));
+        files.put("rounding.json",JSON.writerWithDefaultPrettyPrinter().writeValueAsString(manifest));
+        var sums=new StringBuilder();
+        files.forEach((path,content)->sums.append(NativeRuneExecution.hash(content.getBytes(StandardCharsets.UTF_8))).append("  ").append(path).append("\n"));
+        deps.forEach((path,digest)->sums.append(digest).append("  ").append(path).append("\n"));
+        files.put("SHA256SUMS",sums.toString());
+        return deps;
+    }
+
+    // Calendar rows are external inputs. Ship the same convention as the visual editor,
+    // including non-trading dates, without copying the author's saved test inputs.
+    private JsonNode calendarPlan(JsonNode step,JsonNode fact)throws Exception {
+        String port=fact.at("/contract/id").asText();
+        var stored=step.at("/scope/calendars").path(port);
+        if(stored.isObject()||!"*".equals(fact.at("/contract/max").asText())
+                ||!"native-connected/9".equals(step.at("/function/featureProfile").asText()))return stored;
+        // Older drafts kept calendar exclusions only in the pinned visual definition.
+        if(!step.path("reads").path(port).path("inputId").equals(fact.path("id")))return stored;
+        Path file=storage.resolve("visual-definitions").resolve(uuid(step.at("/function/functionId").asText())+".json");
+        safe(file);
+        if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))return stored;
+        JsonNode doc=read(file);
+        if(!doc.at("/reference/contentHash").equals(step.at("/function/contentHash")))return stored;
+        var root=JSON.readTree(doc.path("document").asText()).at("/s/root");
+        var nodes=new ArrayDeque<JsonNode>();nodes.add(root);
+        while(!nodes.isEmpty()){
+            var node=nodes.removeFirst();
+            if(node.path("k").asText().equals("days")&&node.path("id").asText().equals(port)){
+                var plan=object();
+                var start=node.at("/a/0");
+                if(start.path("k").asText().equals("fixed"))plan.putObject("start").set("date",start.path("v"));
+                else plan.putObject("start").set("port",start.path("id"));
+                plan.set("exclusions",node.has("holidays")?node.path("holidays"):JSON.createArrayNode());
+                return plan;
+            }
+            node.path("a").forEach(nodes::addLast);
+        }
+        return stored;
+    }
+    private void calendarInputs(JsonNode definition,JsonNode pack,Map<String,String> files)throws Exception{
+        var calendars=JSON.createArrayNode();
+        for(var fact:definition.path("externalInputs")){
+            for(var step:definition.path("steps")){
+                if(!step.path("occurrenceId").equals(fact.path("scope")))continue;
+                var plan=calendarPlan(step,fact);
+                if(!plan.isObject())continue;
+                var item=calendars.addObject().put("function",step.path("name").asText())
+                    .put("inputId",fact.path("id").asText());
+                for(var binding:pack.path("inputBindings"))if(fact.path("id").equals(binding.path("inputId")))
+                    item.put("parameter",binding.path("field").asText());
+                if(plan.at("/start/date").isTextual())item.set("startDate",plan.at("/start/date"));
+                else{
+                    var src=step.path("reads").path(plan.at("/start/port").asText());
+                    item.set("startSource",src);
+                    for(var binding:pack.path("inputBindings"))if(src.path("inputId").equals(binding.path("inputId")))
+                        item.put("startParameter",binding.path("field").asText());
+                }
+                item.set("exclusions",plan.path("exclusions"));
+            }
+        }
+        if(calendars.isEmpty())return;
+        files.put("calendar-inputs.json",JSON.writerWithDefaultPrettyPrinter().writeValueAsString(calendars));
+        files.put("CALENDAR.md","""
+            For each calendar-inputs.json entry, use the indicated start date or its source value.
+            Call WorkingDays.rows(start, exclusions) with ISO dates parsed as LocalDate.
+            Pass the returned rows in order as Working date and Sequence, numbered from 1.
+            Supply the first 530 Monday-to-Friday dates from January 1 of the start year,
+            omitting every exclusion. Stop at year 9999. Call WorkingDays.validate before
+            passing externally prepared rows to Rune. Rune selects the requested date.
+            """);
+        files.put("support/WorkingDays.java","""
+            import java.time.LocalDate;
+            import java.util.*;
+            public final class WorkingDays {
+                public record Row(LocalDate date,int sequence){}
+                public static List<Row> rows(LocalDate start,Collection<LocalDate> exclusions){
+                    var days=new ArrayList<Row>();
+                    for(LocalDate d=start.withDayOfYear(1);days.size()<530 && d.getYear()<=9999;d=d.plusDays(1)){
+                        if(d.getDayOfWeek().getValue()<=5 && !exclusions.contains(d))
+                            days.add(new Row(d,days.size()+1));
+                    }
+                    return List.copyOf(days);
+                }
+                public static void validate(LocalDate start,Collection<LocalDate> exclusions,List<Row> provided){
+                    if(!rows(start,exclusions).equals(provided))throw new IllegalArgumentException("Calendar rows do not match the contract");
+                }
+            }
+            """);
+    }
+    private static final String PROVIDED_HELP="""
+        Compile the Rune sources together with Rune 10.10.0. Compile generated Java and all
+        files under java/ together with JDK 21 and the pinned Rune dependencies. Install the
+        FrielProvidedFunctions Guice module when creating the injector. The declared rounding
+        operations require these bindings. Use the entry class and input mapping in invocation.json.
+        """;
+
+    public ObjectNode draftSource(String id, JsonNode request) throws Exception {
+        closed(request,"definitionHash");
+        String version=request.path("definitionHash").asText();
+        ObjectNode view=current(id,version),pack=source(view);
+        if(!pack.path("eligible").asBoolean())
+            throw failure("EXPORT-UNSUPPORTED-001",pack.path("reason").asText("Complete the calculation in Design Studio first."));
+        ObjectNode result=object().put("definitionHash",version).put("approved",false)
+                .put("mainFile",pack.path("mainFile").asText());
+        result.put("resultName",pack.at("/outputContract/name").asText()).put("resultField",pack.path("outputField").asText())
+            .put("mixed",pack.has("implementationModule"));
+        ObjectNode files=result.putObject("files");
+        for(var entry:sourceText(pack.path("files")).entrySet()){
+            String path=entry.getKey();
+            if(!path.endsWith(".rosetta") && !(path.startsWith("java/")&&path.endsWith(".java")))continue;
+            if(!path.matches("[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*")||path.contains(".."))
+                throw failure("EXPORT-PATH","Invalid source path.");
+            files.put(path,entry.getValue());
+        }
+        if(files.isEmpty())throw failure("RUNE-UNAVAILABLE","This saved contract has no Rune calculation.");
+        if(sourceText(files).values().stream().anyMatch(HybridRounding::required)){
+            var invocation=descriptor(current(id,version).path("definition"),pack);
+            result.set("roundingInvocation",invocation);
+            files.put("tools/FrielBindings.java",HybridRounding.module(sourceText(files).values()));
+        }
+        if(pack.has("implementationModule")){
+            files.put("PROVIDED.md",PROVIDED_HELP);
+            files.put("invocation.json",JSON.writerWithDefaultPrettyPrinter().writeValueAsString(descriptor(view.path("definition"),pack)));
+        }
+        Map<String,String> support=new TreeMap<>();
+        calendarInputs(view.path("definition"),pack,support);
+        support.forEach(files::put);
+        current(id,version);
+        return result;
+    }
+
+    public Download draftZip(String id,JsonNode request)throws Exception {
+        var result=draftSource(id,request);
+        var files=sourceText(result.path("files"));
+        files.put("DRAFT.txt","Unapproved source. No verification or approval is implied.\nSaved revision "
+            +current(id,request.path("definitionHash").asText()).at("/definition/revision").asInt()
+            +" · Rune model version 1\nSaved definition "+result.path("definitionHash").asText()
+            +"\nContract result: "+result.path("resultName").asText()
+            +(result.path("resultField").asText().isBlank()?"":" (contractState -> "+result.path("resultField").asText()+")")
+            +"\nCompile the Rune sources together with Rune 10.10.0 and Java 21."
+            +(files.containsKey("PROVIDED.md")?" See PROVIDED.md for the required Java bindings.":"")
+            +(files.containsKey("CALENDAR.md")?" Follow CALENDAR.md for working-day inputs.":"")
+            +(result.has("roundingInvocation")?" Use the included tools and libraries as described in README.md.":""));
+        var deps=result.has("roundingInvocation")?roundingFiles(files,(ObjectNode)result.path("roundingInvocation"),result.path("definitionHash").asText()):new TreeMap<String,String>();
+        return archive("source","Friel-draft.zip","application/zip","",files,files,deps);
+    }
+
     public record TestedPackage(ObjectNode candidate, byte[] source) {}
 
     /** Check the standalone Rune from the saved Canvas against one server-verified test report. */
@@ -420,7 +619,10 @@ public final class ContractExports {
                 String symbol=choice.getKey();
                 String alias=site.path("aliases").path(symbol).asText();
                 JsonNode expr=choice.getValue();
-                if(conditionalCount(expr)==1&&"if".equals(expr.path("kind").asText())){
+                // A Money builder assignment can map to multiple bytecode offsets on
+                // one line. Use the existing node-bound plan even for one decision.
+                boolean amountSet=alias.isEmpty()&&BusinessRuneNames.generatedAmount(fn);
+                if(!amountSet&&conditionalCount(expr)==1&&"if".equals(expr.path("kind").asText())){
                     site.withObject("decisions").put(symbol,1+expr.path("rules").size());
                     if(!alias.isEmpty()&&reached!=null&&!reached.contains(alias))continue;
                     int index=ContractTestEvidence.selectedArm(rule,row,expr);
@@ -593,7 +795,7 @@ public final class ContractExports {
                 String field="";
                 for(JsonNode item:pack.path("stateFields"))if(oid.equals(item.path("occurrenceId").asText())){field=item.path("field").asText();break;}
                 if(field.isEmpty())throw failure("RUNE-TRACE","The calculated step is unavailable in the standalone state.");
-                ObjectNode trace=fields.addObject().put("field",field).put("occurrenceId",oid).put("namespace",fn.path("namespace").asText());
+                ObjectNode trace=fields.addObject().put("field",field).put("occurrenceId",oid).put("namespace",BusinessRuneSource.typeNamespace(fn));
                 trace.set("port",fn.path("outputContract"));
                 if(present)trace.set("expected",outcome.path("actual"));else trace.putNull("expected");
                 if(present&&step.has("branch"))observed.add(step.at("/branch/choiceId").asText()+"/"+step.at("/branch/alternativeId").asText());
@@ -663,10 +865,27 @@ public final class ContractExports {
             if(!checked.path("comparisons").isEmpty()&&!matches){job.state=job.state.deepCopy().set("checks",checks);throw failure("EXPORT-COMPARISON-001","The generated code did not match every selected reviewed example. No complete checked package is available.");}
             boolean legacyAdapter=pack.has("workflow");
             SortedMap<String,String> sourceFiles=new TreeMap<>(files);
-            if(!legacyAdapter&&mixed)sourceFiles.keySet().removeIf(name->!name.endsWith(".rosetta"));
+            if(pack.has("implementationModule")){
+                ObjectNode instructions=verification.deepCopy();
+                instructions.remove("cases");
+                sourceFiles.put("PROVIDED.md",PROVIDED_HELP);
+                sourceFiles.put("invocation.json",JSON.writerWithDefaultPrettyPrinter().writeValueAsString(instructions));
+            }
+            calendarInputs(job.subject,pack,sourceFiles);
+            boolean hybrid=runeFiles.values().stream().anyMatch(HybridRounding::required);
+            if(hybrid){
+                var request=verification.deepCopy();
+                request.remove("cases");
+                roundingFiles(sourceFiles,request,job.hash);
+            }
             boolean singleRune=sourceFiles.size()==1&&runeFiles.size()==1;
-            String language=runeFiles.isEmpty()?"Java":javaFiles.isEmpty()?"Rune":"Rune + Java";
+            String language=hybrid?"Rune + Java":runeFiles.isEmpty()?"Java":javaFiles.isEmpty()?"Rune":"Rune + Java";
             String sourceReadme="# "+language+" source\n\nEntry point: "+pack.path("entryClass").asText()+". These are the exact checked computation sources for saved version "+job.subject.path("revision").asInt()+". Use Rune 10.10.0 and Java 21 with the dependencies identified in the developer package. Supply values when using the code. This source bundle excludes build tools and libraries.\n"+(legacyAdapter?"The workflow.json descriptor and Java adapter are required wiring. Invoke ExportInvocation with workflow.json, inputs JSON keyed by its external input IDs, and an output JSON path.\n":"Compile all Rune sources together, preserving their relative paths.\n");
+            if(hybrid)sourceReadme="Exact half-up package. Use the included libraries, tools and binding as described in README.md. Run sh build.sh in a fresh extraction with JDK 21.\n";
+            sourceReadme+="\nSaved revision "+job.subject.path("revision").asInt()+" · Rune model version 1\n";
+            if(sourceFiles.containsKey("CALENDAR.md"))sourceReadme+="Follow CALENDAR.md for working-day inputs.\n";
+            if(pack.has("implementationModule"))sourceReadme+=PROVIDED_HELP;
+            if(pack.has("outputField"))sourceReadme+="Contract result: contractState -> "+pack.path("outputField").asText()+"\n";
             if(!singleRune)sourceFiles.put("SOURCE-README.md",sourceReadme);
             files.put("approvals.json",JSON.writerWithDefaultPrettyPrinter().writeValueAsString(job.approval));
             files.put("source-map.json",JSON.writerWithDefaultPrettyPrinter().writeValueAsString(pack.path("sourceMaps")));
@@ -698,6 +917,10 @@ public final class ContractExports {
             if(pack.has("inputRequirements"))manifest.set("stepInputs",pack.path("inputRequirements").deepCopy());
             manifest.set("sourceInventory",JSON.valueToTree(sourceFiles.keySet()));
             files.put("SOURCE-README.md",sourceReadme);
+            if(hybrid){
+                manifest.put("artifactMode","rune-java-rounding");
+            }
+            files.putAll(sourceFiles);
             files.put("manifest.json",JSON.writerWithDefaultPrettyPrinter().writeValueAsString(manifest));
             ObjectNode hashes=object();files.forEach((n,s)->hashes.put(n,NativeRuneExecution.hash(s.getBytes(StandardCharsets.UTF_8))));deps.forEach(hashes::put);
             files.put("file-hashes.json",JSON.writerWithDefaultPrettyPrinter().writeValueAsString(hashes));
@@ -706,6 +929,7 @@ public final class ContractExports {
             ObjectNode response=object().put("generationId",job.id).put("status","READY").put("phase",mixed?"Code package generated":"Rune code generated").put("definitionHash",job.hash).put("bundleHash",hash(hashes)).put("mainFile",pack.path("mainFile").asText());
             if (testedPackage) {
                 ObjectNode identity = object().put("definitionHash", job.hash);
+                if(hybrid)identity.set("roundingFiles",sourceHashes(sourceFiles));
                 identity.set("sources", sourceHashes);
                 identity.set("dependencies", manifest.path("dependencies"));
                 identity.set("compiler", job.pins);
@@ -767,7 +991,7 @@ public final class ContractExports {
             throw failure("RUNE-PACKAGE", "The saved Rune files differ from the checked package.");
         String receipt = JSON.writerWithDefaultPrettyPrinter().writeValueAsString(approval);
         files.put("rune-approval.json", receipt);
-        files.put("README.md", files.get("README.md") + "\nThe exact Rune test and release approval are recorded in rune-approval.json.\n");
+        if(!files.containsKey("rounding.json"))files.put("README.md", files.get("README.md") + "\nThe exact Rune test and release approval are recorded in rune-approval.json.\n");
         files.remove("file-hashes.json");
         hashes = sourceHashes(files);
         deps.forEach(hashes::put);
@@ -792,7 +1016,7 @@ public final class ContractExports {
         ByteArrayOutputStream out=new ByteArrayOutputStream();long total=0;
         try(ZipOutputStream zip=new ZipOutputStream(out,StandardCharsets.UTF_8)){
             for(var e:selected.entrySet()){byte[] data=e.getValue().getBytes(StandardCharsets.UTF_8);total+=data.length;if(total>4_194_304)throw failure("LIMIT-001","Source archive exceeds its limit.");ZipEntry z=new ZipEntry(e.getKey());z.setTimeLocal(LocalDateTime.of(1980,1,1,0,0));zip.putNextEntry(z);zip.write(data);zip.closeEntry();}
-            if(kind.equals("developer"))for(var e:dependencies.entrySet()){
+            if(kind.equals("developer")||selected.containsKey("rounding.json"))for(var e:dependencies.entrySet()){
                 if(!e.getKey().matches("lib/[A-Za-z0-9_.-]+\\.jar"))throw failure("PATH-001","Invalid dependency path.");
                 Path p=capture.resolve(e.getKey());if(Files.isSymbolicLink(p)||!NativeRuneExecution.hash(Files.readAllBytes(p)).equals(e.getValue()))throw failure("PIN-001","A pinned source dependency changed.");
                 byte[] data=Files.readAllBytes(p);total+=data.length;if(total>134_217_728)throw failure("LIMIT-001","Package exceeds128MiB.");

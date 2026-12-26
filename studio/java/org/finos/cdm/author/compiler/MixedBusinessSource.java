@@ -37,7 +37,9 @@ public final class MixedBusinessSource {
             String name=BusinessRuneSource.business(step.path("name").asText(),true,"ProvidedCalculation",names);
             String target=namespace+".functions."+name;
             String implementation="Implementation"+(++index);
-            ObjectNode function=object().put("namespace",namespace).put("entryPoint",name).put("entryClass",target)
+            ObjectNode function=object().put("occurrenceId",uuid(step.path("occurrenceId").asText()))
+                .put("definitionHash",definition.path("contentHash").asText())
+                .put("namespace",namespace).put("entryPoint",name).put("entryClass",target)
                 .put("revision",1).put("name",step.path("name").asText()).put("domainSource",true)
                 .put("implementation","External implementation");
             function.set("function",reference.deepCopy());

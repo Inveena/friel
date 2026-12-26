@@ -4,6 +4,8 @@ import re,sys,os,json,hashlib,shutil,subprocess,tempfile,plistlib,argparse
 from pathlib import Path
 os.umask(0o077)
 src=Path(__file__).resolve().parents[1]
+deployment='27.2'
+target='arm64-apple-macosx'+deployment
 parser=argparse.ArgumentParser()
 parser.add_argument('--offline-cache',required=True,type=Path)
 parser.add_argument('--out',required=True,type=Path)
@@ -33,11 +35,16 @@ def assemble(stage,dest):
     embed(res/'python')
     shutil.copy2(stage/'function-kit/build/friel-function-kit-1.0.0.jar',res/'kit.jar')
     commands=subprocess.check_output(['/usr/bin/otool','-l',str(mac/'FrielCommunity')],text=True)
-    minimum=re.search(r'(?m)^\s*minos\s+([0-9.]+)',commands)[1]
+    minimums=re.findall(r'(?m)^\s*minos\s+([0-9.]+)',commands)
+    arch=subprocess.check_output(['/usr/bin/lipo','-archs',mac/'FrielCommunity'],text=True).strip()
+    print('Launcher target',target,'actual architecture',arch,'deployment',minimums,flush=True)
+    if arch!='arm64' or minimums!=[deployment]:
+        sys.exit('Launcher deployment target mismatch. Expected '+target)
+    minimum=minimums[0]
     (dest/'Contents/Info.plist').write_bytes(plistlib.dumps(dict(
         CFBundleName='Friel Community',CFBundleDisplayName='Friel Community',
         CFBundleIdentifier='local.friel.community.beta07',CFBundleExecutable='FrielCommunity',
-        CFBundleShortVersionString='0.5.4',CFBundleIconFile='Friel.icns',CFBundleVersion="20",CFBundlePackageType='APPL',
+        CFBundleShortVersionString='1.0.0',CFBundleIconFile='Friel.icns',CFBundleVersion="37",CFBundlePackageType='APPL',
         NSPrincipalClass='NSApplication',NSHighResolutionCapable=True,
         LSMinimumSystemVersion=minimum,LSMultipleInstancesProhibited=True)))
     (res/'inventory.json').write_text(json.dumps({p.relative_to(dest).as_posix():digest(p) for p in sorted(dest.rglob('*')) if p.is_file() and p != mac/"FrielCommunity"},indent=2)+'\n')
@@ -58,11 +65,14 @@ with tempfile.TemporaryDirectory(prefix='community-build-') as tmp:
     tree(src/'studio/java',p0/'src/main/java')
     tree(src/'studio/profiles',p0/'authoring')
     tree(src/'studio/compiler',p0/'src/test/compiler')
+    from embed_rounding import embed_rounding
+    embed_rounding(p0)
+    shutil.copyfile(src/"function-kit/DEPENDENCIES.csv",p0/"DEPENDENCIES.csv")
     files=sorted((src/'values').glob('*.java'))+sorted((src/'studio/java').rglob('*.java'))
     run(['javac','--release','21','-encoding','UTF-8','-proc:none','-sourcepath',t/'empty','-cp','application/toolchain/lib/*:function-kit/build/friel-function-kit-1.0.0.jar','-d',t/'classes',*files])
     from runtime_image import runtime_command
     run(runtime_command(t/"runtime"))
-    run(['swiftc','-O','-module-cache-path',t/'modules',src/'desktop/Launcher.swift','-o',t/'FrielCommunity'])
+    run(['swiftc','-target',target,'-O','-module-cache-path',t/'modules',src/'desktop/Launcher.swift','-o',t/'FrielCommunity'])
     assemble(t,t/'Friel Community.app')
     shutil.copytree(t/'Friel Community.app',out)
     print('Built',out)

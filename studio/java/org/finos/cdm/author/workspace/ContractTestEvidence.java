@@ -88,6 +88,7 @@ public final class ContractTestEvidence {
                 &&expected.path("code").equals(error.path("code"));
     }
 
+    static final String OBSERVED = "whole-output-review/1";
     static ObjectNode freeze(JsonNode claim) {
         JsonNode schema=claim.path("schema"),draft=claim.path("draft"),expected=draft.path("expectation");
         String type=expected.isMissingNode()||expected.isNull()?"exploratory":inputError(expected)?"inputError":
@@ -102,11 +103,14 @@ public final class ContractTestEvidence {
                         &&draft.path("definitionHash").equals(schema.path("sourceHash"))
                         &&draft.path("expectedBasis").equals(ContractTestSchema.basis(schema,draft.path("inputs")))
                         &&(draft.has("batchId")||expected.path("considered").asBoolean()));
+        if(type.equals("exploratory") && OBSERVED.equals(claim.path("reviewMode").asText())){
+            plan.put("reviewMode",OBSERVED).put("outcome","observed");
+        }
         if(draft.has("review"))plan.set("review",draft.path("review"));
         if(draft.has("caseHash"))plan.set("caseHash",draft.path("caseHash"));
         if(schema.has("testScope")){
             plan.set("execution",ContractTestScope.pin(schema));
-            plan.put("basisHash",hash(draft.path("expectedBasis")));
+            plan.put("basisHash",hash(plan.has("reviewMode")?ContractTestSchema.basis(schema,draft.path("inputs")):draft.path("expectedBasis")));
             plan.put("expectationRevision",draft.path("revision").asInt());
             if(draft.has("replacesTest"))plan.set("replacesTest",draft.path("replacesTest"));
             if(draft.has("batchId"))plan.set("batchId",draft.path("batchId"));
@@ -121,12 +125,18 @@ public final class ContractTestEvidence {
         return plan;
     }
 
-    static boolean qualified(JsonNode report) {
+    static boolean qualified(JsonNode report) { return validated(report,false); }
+    static boolean reviewable(JsonNode report) { return validated(report,true); }
+    private static boolean validated(JsonNode report,boolean allowObserved) {
         JsonNode plan=report.path("evidencePlan"),schema=report.path("testSchema"),expected=report.path("expectation");
+        boolean actualReview=allowObserved && OBSERVED.equals(plan.path("reviewMode").asText())
+            && "observed".equals(plan.path("outcome").asText()) && schema.has("testScope") && !ContractTestScope.local(schema)
+            && !report.hasNonNull("expectation") && !report.has("batchId") && !plan.path("confirmed").asBoolean()
+            && "NOT_REQUESTED".equals(report.at("/comparison/status").asText());
         if((plan.has("observer") && !INTEGER_OBSERVER.equals(plan.path("observer").textValue())
                 && !(schema.has("testScope")&&routes(plan.path("observer").textValue())))
-                ||!POLICY.equals(plan.path("policy").asText())||!plan.path("confirmed").asBoolean()||!confirmed(plan.path("review"))
-                ||!"MATCHES".equals(report.at("/comparison/status").asText())||!plan.path("testId").equals(report.path("testId"))
+                ||!POLICY.equals(plan.path("policy").asText())||(!actualReview&&(!plan.path("confirmed").asBoolean()||!confirmed(plan.path("review"))))
+                ||(!actualReview&&!"MATCHES".equals(report.at("/comparison/status").asText()))||!plan.path("testId").equals(report.path("testId"))
                 ||!plan.path("runId").equals(report.path("runId"))||!plan.path("revision").equals(report.path("sourceRevision"))
                 ||!plan.path("definitionHash").equals(report.path("sourceHash"))||!schema.path("sourceHash").equals(report.path("sourceHash"))
                 ||!plan.path("contextHash").equals(schema.path("contextHash"))||!plan.path("result").equals(schema.path("finalContract"))
@@ -161,6 +171,10 @@ public final class ContractTestEvidence {
             }
         }
         return switch(plan.path("outcome").asText()) {
+            case "observed" -> actualReview && "COMPLETED".equals(report.path("status").asText())
+                    && !report.path("components").isEmpty() && report.at("/wholeOutput/present").isBoolean()
+                    && (report.at("/wholeOutput/present").asBoolean()?report.path("wholeOutput").hasNonNull("actual")
+                        :!report.path("wholeOutput").hasNonNull("actual")&&schema.at("/finalContract/min").asInt(1)==0);
             case "rejection" -> knownRule(schema,expected)&&report.at("/conditionEvidence/matched").asBoolean()
                     &&"FAILED".equals(report.path("status").asText())&&!report.has("wholeOutput");
             case "inputError" -> "INPUT_ERROR".equals(report.path("status").asText())&&!report.has("wholeOutput")
@@ -241,7 +255,7 @@ public final class ContractTestEvidence {
     static Set<String> witnessed(JsonNode report,Map<String,JsonNode> rows) {
         Set<String> seen=new HashSet<>();
         JsonNode schema=report.path("testSchema");
-        if(!qualified(report)||ContractTestScope.local(schema)||"INPUT_ERROR".equals(report.path("status").asText()))return seen;
+        if(!reviewable(report)||ContractTestScope.local(schema)||"INPUT_ERROR".equals(report.path("status").asText()))return seen;
         JsonNode needs=report.at("/evidencePlan/obligations");
         if(report.has("wholeOutput")){
             if(report.at("/wholeOutput/present").asBoolean()){
@@ -458,7 +472,7 @@ public final class ContractTestEvidence {
             case "result" -> scoped?LocalTypes.base(fn.at("/output/type").asText(),fn.path("localTypes")):"";
             case "add","subtract","multiply" -> "number";
             case "divide" -> this==EXPORT?"number":"";
-            case "sum" -> typedRoutes?"number":"";
+            case "sum","min","max" -> typedRoutes?"number":"";
             case "field" -> {
                 JsonNode port=typedRoutes?declaration(e,fn,depth):null;
                 yield port==null?"":LocalTypes.base(port.path("type").asText(),fn.path("localTypes"));
@@ -528,17 +542,18 @@ public final class ContractTestEvidence {
 
     // Evaluate only an observed numeric collection. Never manufacture a zero for
     // an unavailable collection. Charge the bounded predicate walk for each member.
-    private JsonNode total(JsonNode source,JsonNode fn,JsonNode row,int depth,int[] budget){
+    private JsonNode aggregate(String operation,JsonNode source,JsonNode fn,JsonNode row,int depth,int[] budget){
         JsonNode items=observed(source,fn,row,depth+1,budget);
         if(!items.isArray() || items.size()>budget[0] || !"number".equals(type(source,fn,0)))return NullNode.instance;
         try{
-            BigDecimal sum=BigDecimal.ZERO;
+            BigDecimal sum=operation.equals("sum")?BigDecimal.ZERO:null;
+            if(sum==null && items.isEmpty())return NullNode.instance;
             for(JsonNode item:items){
                 budget[0]--;
                 if(!(item.isTextual()||item.isNumber())||item.asText().length()>1024)return NullNode.instance;
                 var n=new BigDecimal(item.asText());
                 if(n.precision()>1000||Math.abs((long)n.scale())>1000)return NullNode.instance;
-                sum=sum.add(n);
+                sum=sum==null?n:switch(operation){case "min"->sum.min(n);case "max"->sum.max(n);default->sum.add(n);};
                 if(sum.precision()>1000)return NullNode.instance;
             }
             return TextNode.valueOf(sum.toPlainString());
@@ -555,7 +570,7 @@ public final class ContractTestEvidence {
                     row.path("inputs").path(e.path("inputId").asText());
             // MissingNode is proved absence. NullNode is unknown and cannot select an arm.
             case "empty" -> typedRoutes&&declaredType(e.path("type").asText(""),fn)?MissingNode.getInstance():unknown;
-            case "sum" -> typedRoutes?total(e.path("value"),fn,row,depth,budget):unknown;
+            case "sum","min","max" -> typedRoutes?aggregate(e.path("kind").asText(),e.path("value"),fn,row,depth,budget):unknown;
             case "field" -> {
                 JsonNode parent=observed(e.path("value"),fn,row,depth+1,budget);
                 if(typedRoutes){

@@ -54,7 +54,7 @@ public final class FrameworkRuneCoordinator {
             if(header<2||end<header)throw failure("EXPORT-CHOICE-001","The boundary record's Rune declaration could not be verified.");
             String originalNamespace=source.substring("namespace ".length(),source.indexOf('\n'));
             var declaration=new ProvisionalRuneGenerator.Function(object().set("step",step),object(),object(),source,originalNamespace,6,emitted.sourceMap());
-            ObjectNode projection=object().put("namespace",namespace).put("domainSource",domain);projection.set("localTypes",locals);
+            ObjectNode projection=object().put("namespace",namespace).put("domainSource",domain);projection.put("coordinatorLocal",true);projection.set("localTypes",locals);
             ArrayNode mappings=projection.putArray("symbolMappings");
             String typeSource = source.substring(header, end);
             if(domain)typeSource=ProvisionalRuneCore.domainTypes(typeSource,locals);
@@ -482,6 +482,8 @@ public final class FrameworkRuneCoordinator {
             var original=rune.resolvedStep(step.path("function"));contexts.put(step.path("occurrenceId").asText(),new Context(original,domain?BusinessRuneNames.generateDomain(d,step,original)
                 :readable?BusinessRuneNames.generate(d,step,original,proof):BusinessRuneSource.generate(d,step,original)));
         }
+        if(domain&&supplied.isEmpty()&&!WorkflowChoices.routed(d))BusinessRuneNames.shareAmounts(contexts,steps);
+        if(domain&&!WorkflowChoices.routed(d))BusinessRuneNames.shareAliases(contexts,steps);
         var suppliedLists=new LinkedHashMap<String,String>();
         var fixedPresence=new HashMap<String,Map<String,Value>>();
         projectLists((ObjectNode)d,contexts,suppliedLists,fixedPresence);
@@ -498,6 +500,7 @@ public final class FrameworkRuneCoordinator {
         declareObservationTypes(d,ns,contexts,declarations,typeDescriptors,typeNames,readable,domain);
         Map<String,String> parameterNames=new LinkedHashMap<>(),parameterForms=new LinkedHashMap<>();
         ContractRuneState state=domain?new ContractRuneState(d.path("name").asText(),typeNames,used):null;
+        StringBuilder boundaryChecks=new StringBuilder();
         for(JsonNode fact:d.path("externalInputs")){
             JsonNode port=fact.path("contract");
             Context c=context(port,contexts.values());JsonNode declared=port;
@@ -507,12 +510,33 @@ public final class FrameworkRuneCoordinator {
             parameterNames.put(id,name);parameterForms.put(id,type);
             String origin=inputOrigin(fact,inputMetadata);
             fields.append(domain?"        ":"    ").append(name).append(" ").append(type);
-            if(domain)fields.append(BusinessRuneSource.description(object().put("description",originDescription(origin,fact))));
+            if(domain){
+                String note="";
+                JsonNode owner=steps.get(fact.path("scope").asText());
+                if(owner!=null){
+                    String pid=port.path("id").asText();
+                    note=inputNote(owner,pid);
+                    String calendar=calendarNote(owner,pid);
+                    if(!calendar.isEmpty())note=calendar;
+                    String currency=fact.path("unit").asText();
+                    if("observation".equals(owner.path("kind").asText())&&"87c21e55-2abe-427d-9ca2-000000000003".equals(port.path("type").asText())
+                            && currency.matches("[A-Z]{3}")&&"1".equals(port.path("max").asText())){
+                        String check=BusinessRuneSource.business("Check observed "+name,true,"CheckAmount",used);
+                        boolean optional=declared.path("min").asInt()==0;
+                        boundaryChecks.append("    condition ").append(check).append(":\n        ");
+                        if(optional)boundaryChecks.append("if ").append(name).append(" exists then ");
+                        boundaryChecks.append(name).append(" -> value exists and ").append(name)
+                            .append(" -> unit -> currency = \"").append(currency).append("\"")
+                            .append(optional?" else True\n":"\n");
+                    }
+                }
+                fields.append(BusinessRuneSource.description(object().put("description",originDescription(origin,fact,note))));
+            }
             fields.append("\n");
             facts.put(id,new Value(domain?name:"("+parameter+" -> "+name+")",id,fact.path("contract"),c));
             ObjectNode binding=bindings.addObject().put("inputId",id).put("name",fact.path("name").asText()).put("field",name)
                 .put("unit",fact.path("unit").asText()).put("businessScope",fact.path("businessScope").asText())
-                .put("typeNamespace",c==null?"":c.projected.path("namespace").asText());
+                .put("typeNamespace",c==null?"":BusinessRuneSource.typeNamespace(c.projected));
             if(domain)binding.put("origin",origin);
             if(declared!=port)((ObjectNode)bindings.get(bindings.size()-1)).put("branchInput",true);
         }
@@ -538,7 +562,7 @@ public final class FrameworkRuneCoordinator {
                     boolean measured=measuredLink(arg,ctx,field.path("contract"));
                     if(!arg.expression.equals("empty")&&!fitsArgument(arg.port,field.path("contract"))&&!measured)return RuneExportIssues.block(result,"The connection to "+field.path("name").asText()+" needs a typed adapter this export cannot reproduce.",step,field.path("name").asText("Input"),"Review the connected values, their types and how many values each end accepts. Use the complete package if the conversion is required.");
                     String expression=arg.expression;
-                    if(!measured&&!LocalTypes.BUILTINS.contains(field.path("contract").path("type").asText())&&arg.context!=null&&!arg.context.projected.path("namespace").equals(projected.path("namespace"))){
+                    if(!measured&&!projected.has("measureNamespace")&&!LocalTypes.BUILTINS.contains(field.path("contract").path("type").asText())&&arg.context!=null&&!arg.context.projected.path("namespace").equals(projected.path("namespace"))){
                         expression=ConnectedRecordAdapter.adapt(arg.expression,arg.context.original,arg.context.projected,ctx.original,ctx.projected,field.path("contract"));
                         if(expression==null)expression=proof==ExportRecordProof.NONE?null:adaptRecord(arg,ctx,field.path("contract"));
                         if(expression==null) return RuneExportIssues.block(result,"The local type connection to "+field.path("name").asText()+" needs an explicit cross-function adapter.",step,field.path("name").asText("Input"),"These functions declare the record separately. Connect individual fields if that matches the contract, or use the complete package to pass the whole record.");
@@ -602,6 +626,12 @@ public final class FrameworkRuneCoordinator {
             if(readable)for(JsonNode symbol:fn.path("symbolMappings"))((ObjectNode)symbol).put("generatedFile",file);files.put(file,fn.path("source").asText());names.put(file,fn.path("entryPoint").asText());ArrayNode locations=(ArrayNode)fn.path("sourceMap").deepCopy();for(JsonNode location:locations)((ObjectNode)location).put("generatedFile",file);map.set(file,locations);
             ObjectNode row=fn.deepCopy();row.remove("source");row.put("file",file);calculations.add(row);
         }
+        // Imported aliases point to their declaration. Expression spans stay in the calling file.
+        for(JsonNode fn:calculations)if(fn.has("aliasNamespace")||fn.has("measureNamespace")){
+            for(JsonNode owner:calculations)if(owner.path("namespace").asText().equals(BusinessRuneSource.typeNamespace(fn)))
+                for(JsonNode row:fn.path("symbolMappings"))if(Set.of("localType","field").contains(row.path("symbolKind").asText()))
+                    ((ObjectNode)row).put("generatedFile",owner.path("file").asText());
+        }
         String mainFile,entryPoint,entryClass;
         if(single){mainFile=only.path("file").asText();entryPoint=only.path("entryPoint").asText();entryClass=only.path("entryClass").asText();
             bindings.removeAll();int i=0;for(JsonNode field:only.path("inputFields")){Value v=arguments.get(onlyId).get(i++);JsonNode fact=object();for(JsonNode f:d.path("externalInputs"))if(f.path("id").asText().equals(v.fact))fact=f;
@@ -616,7 +646,7 @@ public final class FrameworkRuneCoordinator {
                 String outputField=state.result(finalId,finalValue.port.path("name").asText("Overall result"),
                     declaration(finalValue,true),finalValue.expression);
                 source=header+state.typeDeclaration()+"func "+entryPoint+":\n"
-                    +(facts.isEmpty()?"":"    inputs:\n"+fields)+state.outputDeclaration()+aliases
+                    +(facts.isEmpty()?"":"    inputs:\n"+fields)+state.outputDeclaration(outputField)+aliases+boundaryChecks
                     +state.assignments()+(routing==null?"":routing.conditions);
                 if(routing==null){
                     var reserved=new HashSet<>(typeNames);reserved.addAll(used);
@@ -629,6 +659,7 @@ public final class FrameworkRuneCoordinator {
                 +(facts.isEmpty()?"":"    inputs:\n        "+parameter+" "+inputType+" (1..1)\n")
                 +"    output:\n        result "+declaration(finalValue,false)+"\n"+aliases
                 +(routing==null?"":routing.conditions)+"    set result:\n        "+finalValue.expression+"\n";
+            if(domain)source=BusinessRuneNames.importReferences(source,functions.values());
             files.put(mainFile,source);names.put(mainFile,entryPoint);
         }
         if(domain){
@@ -641,7 +672,7 @@ public final class FrameworkRuneCoordinator {
         }
         result.put("eligible",true).put("needsCoordinator",!single).put("functionCount",functions.size()).put("entryPoint",entryPoint).put("entryClass",entryClass).put("mainFile",mainFile).put("inputType",domain?"":single?only.path("inputType").asText():inputType).put("inputParameter",domain?"":single?only.path("inputParameter").asText():parameter);
         if(!typeDescriptors.isEmpty())result.set("coordinatorTypes",typeDescriptors);
-        result.put("outputNamespace",finalValue.context==null?"":finalValue.context.projected.path("namespace").asText());result.set("outputContract",finalValue.port.deepCopy());result.set("outputLocalTypes",finalValue.context==null?JSON.createArrayNode():finalValue.context.projected.path("localTypes").deepCopy());result.set("files",files);result.set("names",names);result.set("sourceMaps",map);result.set("functions",calculations);result.set("inputBindings",bindings);result.set("inputRequirements",requirements);return result;
+        result.put("outputNamespace",finalValue.context==null?"":BusinessRuneSource.typeNamespace(finalValue.context.projected));result.set("outputContract",finalValue.port.deepCopy());result.set("outputLocalTypes",finalValue.context==null?JSON.createArrayNode():finalValue.context.projected.path("localTypes").deepCopy());result.set("files",files);result.set("names",names);result.set("sourceMaps",map);result.set("functions",calculations);result.set("inputBindings",bindings);result.set("inputRequirements",requirements);return result;
     }
     static String inputOrigin(JsonNode fact,JsonNode metadata){
         String id=fact.path("id").asText();
@@ -652,15 +683,31 @@ public final class FrameworkRuneCoordinator {
         return fact.path("origin").asText("unclassified");
     }
 
-    static String originDescription(String origin,JsonNode fact){
+    static String inputNote(JsonNode step,String port){
+        JsonNode notes=step.at("/scope/inputDescriptions");
+        return cleanNote(notes.path(port).asText(""));
+    }
+    static String calendarNote(JsonNode step,String port){
+        JsonNode plan=step.at("/scope/calendars").path(port);
+        if(!plan.isObject())return "";
+        return "Working days from 1 January of the start year, Monday to Friday, excluding "
+            +plan.path("exclusions").toString()+". Supply 530 consecutive working dates numbered from 1. See calendar-inputs.json.";
+    }
+    static String cleanNote(String value){
+        String note=value.strip().replaceAll("[\\p{Cntrl}]+"," ");
+        if(note.length()>500)throw failure("INPUT-001","Keep the input description within 500 characters.");
+        return note;
+    }
+    static String originDescription(String origin,JsonNode fact,String meaning){
         String description=switch(origin){
             case "agreement" -> "Contract term";
             case "market", "position", "lifecycle" -> "Runtime input";
-            default -> "Supplied input";
+            default -> "";
         };
-        if(fact.path("unit").isTextual()&&!fact.path("unit").asText().isBlank())description+=" in "+fact.path("unit").asText();
+        if(fact.path("unit").isTextual()&&!fact.path("unit").asText().isBlank())description+=(description.isEmpty()?"Unit · ":" in ")+fact.path("unit").asText();
         if(fact.path("businessScope").isTextual()&&!fact.path("businessScope").asText().isBlank())
-            description+=". "+fact.path("businessScope").asText();
+            description+=(description.isEmpty()?"":". ")+fact.path("businessScope").asText();
+        if(!meaning.isEmpty())return meaning+(description.isEmpty()?"":" · "+description);
         return description;
     }
 }

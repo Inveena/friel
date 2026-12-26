@@ -38,6 +38,24 @@ final class TestGuidance {
             if (!operators.containsKey(op)) continue;
             var line=rows.putObject(group).put("occurrenceId",step).put("step",guide.steps.get(step).path("name").asText())
                 .put("rule",guide.label(step,cmp.path("left"),0)+" "+operators.get(op)+" "+guide.label(step,cmp.path("right"),0));
+            // Advisory only. Exclude no evidence and never infer equality from two sample values.
+            JsonNode left=cmp.path("left"),right=cmp.path("right");
+            String input=left.path("inputId").asText();
+            JsonNode port=find(guide.rules.get(step).path("inputs"),"id",input);
+            if(op.equals("eq") && !input.isEmpty() && "reference".equals(left.path("kind").asText())
+                    && "reference".equals(right.path("kind").asText()) && input.equals(right.path("inputId").asText())
+                    && Set.of("number","int").contains(port.path("type").asText())
+                    && port.path("min").asInt()==1 && port.path("max").asInt()==1 && witnesses.contains(group+"/true")){
+                line.put("note","This comparison always returns Yes because both sides use the same required number. Review the rule in Design Studio.");
+                ArrayNode unreachable=line.putArray("unreachable").add(group+"/false");
+                String suffix="/rules/0/when";
+                if(group.endsWith(suffix)) {
+                    String parent=group.substring(0,group.length()-suffix.length());
+                    if(guide.rules.get(step).at(parent.substring(start)).path("rules").size()==1)
+                        unreachable.add(parent+"/otherwise");
+                }
+                continue;
+            }
             try {
                 guide.suggest(group,step,cmp,line,obligations,witnesses);
             } catch (RuntimeException unsupported) {

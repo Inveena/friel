@@ -1,15 +1,51 @@
 'use strict';
 const BlockKit=(()=>{
 const id=()=>crypto.randomUUID();
-const types={number:'Number',percent:'Percentage',GBP:'GBP amount',USD:'USD amount',EUR:'EUR amount',boolean:'Yes / No',string:'Text',date:'Date'};
+const types={number:'Number',percent:'Percentage',boolean:'Yes / No',string:'Text',date:'Date'};
 // Shared, immutable declarations. Equal labels alone never make two local types compatible.
 const identities={USD:'2f53d136-df4a-4a7d-8ff9-16ddbadfa0fe',GBP:'24d1040b-8a0d-494f-9e10-9cf99a76e475',EUR:'a04358bc-34cd-4d70-b208-127d7a71cd4c',percent:'df2e2aa3-159f-4b55-a77f-2ff3a3122ab1'};
 function measure(t){
  return identities[t]?{id:identities[t],name:t==='percent'?'Percentage as fraction':'Amount in '+t,kind:'typeAlias',type:'number',constraints:{}}:null
 }
-const cash=t=>['GBP','USD','EUR'].includes(t);
+// Match the bundled test schema, excluding its test and no-currency markers.
+// Keep the original aliases. Derive other stable IDs from the three ASCII letters.
+const currencyCodes=new Set('AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF BMD BND BOB BOV BRL BSD BTN BWP BYN BZD CAD CDF CHE CHF CHW CLF CLP CNY COP COU CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD USN UYI UYU UYW UZS VED VES VND VUV WST XAD XAF XAG XAU XBA XBB XBC XBD XCD XCG XDR XOF XPD XPF XPT XSU XUA YER ZAR ZMW ZWG'.split(' '));
+for(const code of currencyCodes){
+ const suffix=Array.from(code,c=>c.charCodeAt(0).toString(16)).join('');
+ identities[code]??='cbd6cc4a-25cd-4ea3-87f8-000000'+suffix;
+ types[code]=code+' amount'
+}
+const cash=t=>currencyCodes.has(t);
+// Friel standalone measures v1. Field IDs, not display names, identify the
+// schema across steps. The numeric aliases above remain readable for old saves.
+const measures=(()=>{
+ const key=n=>'87c21e55-2abe-427d-9ca2-00000000'+String(n).padStart(4,'0');
+ const field=(n,name,type)=>({id:key(n),name,type,min:1,max:1});
+ const record=(n,name,...fields)=>({kind:'record',id:key(n),name,fields,conditions:[]});
+ const unit=record(1,'Unit Type',field(2,'Currency','string'));
+ const money=record(3,'Money',field(4,'Value','number'),field(5,'Unit',unit.id));
+ const basis={kind:'enum',id:key(6),name:'Quote Basis Enum',members:[
+  {id:key(7),name:'Currency 1 Per Currency 2'},{id:key(8),name:'Currency 2 Per Currency 1'}]};
+ const pair=record(9,'Quoted Currency Pair',field(10,'Currency 1','string'),
+  field(11,'Currency 2','string'),field(12,'Quote Basis',basis.id));
+ const quote=record(13,'Fx Rate',field(14,'Quoted Currency Pair',pair.id),field(15,'Rate','number'));
+ const pack=(d,...values)=>({typeId:d.id,fields:Object.fromEntries(d.fields.map((f,i)=>[f.id,values[i]]))});
+ function amount(code,value){
+  if(!cash(code))throw Error('Select a currency for this amount.');
+  return pack(money,value,pack(unit,code))
+ }
+ function unpack(code,v){
+  if(v?.typeId!==money.id||v.fields?.[key(5)]?.typeId!==unit.id||v.fields[key(5)].fields?.[key(2)]!==code||v.fields[key(4)]==null)
+   throw Error('Expected an amount in '+code+'.');
+  return v.fields[key(4)]
+ }
+ const fx=(from,to,rate)=>pack(quote,pack(pair,from,to,{enumId:basis.id,memberId:key(8)}),rate);
+ const moneyTypes=()=>structuredClone([unit,money]);
+ const fxTypes=()=>structuredClone([basis,pair,quote]);
+ return {money,unit,pair,basis,quote,amount,unpack,fx,moneyTypes,fxTypes}
+})();
 const numeric=t=>cash(t)||['number','percent'].includes(t);
-const labels={fx:'Convert currency',days:'Add business days',total:'List total',empty:'No result',if:'If / then / otherwise',add:'Add',subtract:'Subtract',multiply:'Multiply',divide:'Divide',min:'Minimum',max:'Maximum',halfUp:'Round',eq:'Equals',ne:'Does not equal',gt:'Greater than',ge:'At least',lt:'Less than',le:'At most',and:'And',or:'Or',not:'Not',fixed:'Fixed value'};
+const labels={fx:'Convert currency',days:'Add business days',total:'Sum',empty:'No result',if:'If / then / otherwise',add:'Add',subtract:'Subtract',multiply:'Multiply',divide:'Divide',min:'Minimum',max:'Maximum',halfUp:'Round',eq:'Equals',ne:'Does not equal',gt:'Greater than',ge:'At least',lt:'Less than',le:'At most',and:'And',or:'Or',not:'Not',fixed:'Fixed value'};
 const sign={add:'+',subtract:'−',multiply:'×',divide:'÷',eq:'=',ne:'≠',gt:'>',ge:'≥',lt:'<',le:'≤',and:'and',or:'or',min:'min',max:'max',not:'not',halfUp:'round',if:'if'};
 const cmp=['eq','ne','gt','ge','lt','le'],math=['add','subtract','multiply','divide','min','max'],logic=['and','or'];
 const arity=k=>k==='if'?3:['not','halfUp'].includes(k)?1:['ref','fixed','total','empty'].includes(k)?0:2;
@@ -87,6 +123,10 @@ function inspect(s){
   if(k==='fixed'||k==='total'||k==='empty')return n.t;
   if(k==='fx'){
    if(!cash(n.from)||!cash(n.to)||n.from===n.to||a&&a!==n.from||b&&b!=='number')return bad('Use the original currency and a number for the exchange rate.');
+   if(n.a[1]?.k==='fixed'){
+    const rate=shift(n.a[1].v);
+    if(rate==='0'||rate.startsWith('-'))return bad('Use a positive exchange rate in '+n.to+' per '+n.from+'.')
+   }
    return n.to
   }
   if(k==='days'){
@@ -110,7 +150,7 @@ function conditional(s){
  const must=new Set(s.inputs.filter(i=>i.source&&i.optional===false).map(i=>i.id)),optional=new Set();
  function visit(n,branch){
   if(!n)return;
-  if(['ref','total','days'].includes(n.k))(branch?optional:must).add(n.id);
+  if(['ref','total','days'].includes(n.k)&&!n.fixedRows)(branch?optional:must).add(n.id);
   n.a.forEach((x,i)=>visit(x,branch||n.k==='if'&&i!==0))
  }
  visit(s.root,false);
@@ -128,13 +168,13 @@ function places(n,t){
  if(!/^(?:[0-9]|1[0-8])$/.test(n.scale)||visible&&p>16)throw Error('Choose up to 16 places for a percentage or 18 for a decimal rate.');
  return p+(visible?2:0)
 }
-const tooLarge='This rule is too large to verify. Move part of the calculation into an earlier Determine step.';
+const tooLarge='This rule is too large to verify. Move part of the calculation into an earlier function.';
 function features(s){
  const lists=[],dates=[],fx=[],branch=conditional(s);
  let absent=false,divide=false;
  walk(s.root,(n,p)=>{
   if(!n)return;
-  if(n.k==='total')lists.push(n);
+  if(n.k==='total'&&!n.fixedRows)lists.push(n);
   if(n.k==='days')dates.push(n);
   if(n.k==='fx')fx.push(n);
   if(n.k==='empty')absent=true;
@@ -147,6 +187,23 @@ function definition(s,track,extras={},sizing=false){
  const check=inspect(s),spec=features(s);
  if(check.errors.length||check.holes.length)throw Error(check.errors[0]?.msg||'Complete the rule before testing.');
  const localTypes=[],conditions=[],aliases=[],postconditions=[];
+ // The optional trace is an internal scalar diagnostic, never a published rule.
+ const structured=!track;
+ const M=measures,amounts=new Map(),quotes=new Map();
+ const register=types=>{for(const d of types)if(!localTypes.some(t=>t.id===d.id))localTypes.push(d)};
+ if(structured){
+  for(const input of s.inputs){
+   if(!check.used.has(input.id))continue;
+   if(cash(input.t)&&!(input.source&&input.legacyAmount))amounts.set(input.id,input.t);
+   if(input.t!=='number'||input.source)continue;
+   const uses=spec.fx.filter(n=>n.a[1]?.k==='ref'&&n.a[1].id===input.id);
+   if(!uses.length)continue;
+   const {from,to}=uses[0];
+   if(uses.some(n=>n.from!==from||n.to!==to))throw Error('Choose a separate exchange rate for each currency pair.');
+   quotes.set(input.id,{from,to});
+  }
+  extras.measures={amounts,quotes}
+ }
  let built=0;
  const node=(kind,props={})=>{
   if(++built>4096)throw Error(tooLarge);
@@ -156,7 +213,46 @@ function definition(s,track,extras={},sizing=false){
  const literal=(value,kind='number')=>node(kind,{value});
  const ref=inputId=>node('reference',{inputId});
  const choose=(when,then,otherwise)=>node('if',{rules:[{id:id(),when,then}],otherwise});
- const empty=t=>node('empty',{type:numeric(t)?'number':t});
+ const empty=t=>node('empty',{type:structured&&cash(t)?M.money.id:numeric(t)?'number':t});
+ const attr=(value,d,i)=>node('field',{value,fieldId:d.fields[i].id});
+ const make=(d,...values)=>node('construct',{typeId:d.id,fields:d.fields.map((f,i)=>({fieldId:f.id,expression:values[i]}))});
+ const moneyValue=x=>attr(x,M.money,0);
+ const currency=x=>attr(attr(x,M.money,1),M.unit,0);
+ // Only reuse the verified unit of a required, same-currency operand.
+ // A conversion or a selected/omitted input must never supply the unit.
+ function unitSource(n,code){
+  if(n.k==='ref')return amounts.get(n.id)===code&&!spec.optional.has(n.id)?n.id:null;
+  if(!['add','subtract','min','max','multiply','divide','halfUp'].includes(n.k))return null;
+  for(const operand of n.a){
+   const input=unitSource(operand,code);
+   if(input)return input
+  }
+  return null
+ }
+ function amount(code,value,part){
+  register(M.moneyTypes());
+  const input=unitSource(part,code);
+  const unit=input?attr(ref(input),M.money,1):make(M.unit,literal(code,'string'));
+  return make(M.money,value,unit)
+ }
+ const fixedQuotes=new Map();
+ function alias(name,expression){
+  const aliasId=id();
+  aliases.push({id:aliasId,name,expression});
+  return ()=>node('alias',{aliasId})
+ }
+ function quoteValue(n,value){
+  register(M.fxTypes());
+  const basis=node('member',{enumId:M.basis.id,memberId:M.basis.members[1].id});
+  const pair=make(M.pair,literal(n.from,'string'),literal(n.to,'string'),basis);
+  const quote=make(M.quote,pair,value);
+  if(n.a[1].k!=='fixed')return attr(quote,M.quote,1);
+  const key=[n.from,n.to,value.value].join('/');
+  if(!fixedQuotes.has(key))fixedQuotes.set(key,alias(n.from+' '+n.to+' quote '+(fixedQuotes.size+1),quote));
+  return attr(fixedQuotes.get(key)(),M.quote,1)
+ }
+ const match=(v,text)=>bin('eq',v,literal(text,'string'));
+ const validMoney=(v,code)=>bin('and',node('exists',{value:moneyValue(v())}),match(currency(v()),code));
  const clone=x=>{
   if(!x||typeof x!=='object')return x;
   if(Array.isArray(x))return x.map(clone);
@@ -164,7 +260,11 @@ function definition(s,track,extras={},sizing=false){
  };
  function port(i,name,t){
   let type=t;
-  if(cash(t)||t==='percent'){
+  if(quotes.has(i)){
+   register(M.fxTypes());type=M.quote.id
+  }else if(structured&&cash(t)&&!s.inputs.some(x=>x.id===i&&x.source&&x.legacyAmount)){
+   register(M.moneyTypes());type=M.money.id
+  }else if(cash(t)||t==='percent'){
    const alias=t==='percent'?'Percentage as fraction':'Amount in '+t;
    let decl=localTypes.find(o=>o.name===alias);
    if(!decl){decl=measure(t);localTypes.push(decl)}
@@ -185,7 +285,12 @@ function definition(s,track,extras={},sizing=false){
   extras[n.id]={typeId:record.id,ids:fields.map(f=>f.id)}
  }
  for(const n of spec.lists){
-  const fields=[port(id(),'Value',n.t)];
+  if(structured&&cash(n.t)&&n.adjust==='none'){
+   register(M.moneyTypes());
+   inputs.push({id:n.id,name:n.name,type:M.money.id,min:spec.optional.has(n.id)?0:1,max:'*'});
+   extras[n.id]={plainMoney:true};continue
+  }
+  const fields=[port(id(),cash(n.t)&&structured?'Amount':'Value',n.t)];
   if(n.adjust!=='none')fields.push(port(id(),'Rate','percent'));
   rows(n,fields,n.name)
  }
@@ -194,13 +299,29 @@ function definition(s,track,extras={},sizing=false){
  }
  function field(n,itemId,i){return node('field',{value:node('item',{itemId}),fieldId:extras[n.id].ids[i]})}
  function total(n){
-  const itemId=id(),v=field(n,itemId,0);
+  if(n.fixedRows){
+   const items=n.fixedRows.map(([v,r])=>{
+    const item=literal(wire(n.t,v));
+    if(n.adjust==='none')return item;
+    const rate=literal(wire('percent',r));
+    return bin('multiply',item,n.adjust==='apply'?rate:bin('subtract',literal('1'),rate))
+   });
+   function sum(lo,hi){
+    if(hi-lo===1)return items[lo];
+    const mid=Math.floor((lo+hi)/2);
+    return bin('add',sum(lo,mid),sum(mid,hi))
+   }
+   if(!items.length||items.length>500)throw Error('Supply 1 to 500 fixed rows.');
+   return sum(0,items.length)
+  }
+  const itemId=id(),item=extras[n.id].plainMoney?node('item',{itemId}):field(n,itemId,0);
+  const v=structured&&cash(n.t)?moneyValue(item):item;
   let expression=v;
   if(n.adjust!=='none'){
    const rate=field(n,itemId,1);
    expression=bin('multiply',v,n.adjust==='apply'?rate:bin('subtract',literal('1'),rate))
   }
-  return node('sum',{value:node('extract',{itemId,source:ref(n.id),expression})})
+  return node(n.aggregate||'sum',{value:node('extract',{itemId,source:ref(n.id),expression})})
  }
  const needs=inputId=>node('exists',{value:ref(inputId)});
  const present=ids=>[...ids].map(needs).reduce((l,r)=>bin('and',l,r));
@@ -272,7 +393,7 @@ function definition(s,track,extras={},sizing=false){
   }
   const scope=ids.size?[...guards,{ids}]:guards;
   walk(part,n=>{
-   if(n.k==='fx')checkAlong('Use a positive '+n.to+' per '+n.from+' exchange rate',bin('gt',expr(n.a[1]),literal('0')),scope);
+   if(n.k==='fx'&&n.a[1].k!=='fixed'&&!quotes.has(n.a[1]?.id))checkAlong('Use a positive '+n.to+' per '+n.from+' exchange rate',bin('gt',expr(n.a[1]),literal('0')),scope);
    if(n.k==='days'){
     const count=()=>expr(n.a[1]);
     const range=bin('and',bin('ge',count(),literal('1')),bin('le',count(),literal('260')));
@@ -286,7 +407,14 @@ function definition(s,track,extras={},sizing=false){
   const fork=split(n),part=fork?fork[0]:n,ids=idsOf(part);
   if(collect)requirements(part,ids,guards);
   let value=expr(part);
-  if(fork){
+  if(!fork&&structured&&cash(t)&&part.k!=='empty')
+   value=amount(t,value,part);
+  // Elide only an identity decision with a required predicate. Keep the
+  // original visual tree and the separate branch-by-branch replay intact.
+  const answer=(arm,v)=>arm.k==='fixed'&&arm.t==='boolean'&&arm.v===v;
+  const identity=fork&&structured&&t==='boolean'&&!ids.size&&!spec.absent&&
+   answer(fork[1],'true')&&answer(fork[2],'false');
+  if(fork&&!identity){
    const arm=i=>compile(fork[i],t,[...guards,{condition:part,yes:i===1,ids}],collect);
    value=choose(value,arm(1),arm(2))
   }
@@ -305,8 +433,15 @@ function definition(s,track,extras={},sizing=false){
  }
  function expr(n){
   const k=n.k;
-  if(k==='ref')return ref(n.id);
-  if(k==='fixed')return literal(wire(n.t,n.v),numeric(n.t)?'number':n.t);
+  if(k==='ref'){
+   if(amounts.has(n.id))return moneyValue(ref(n.id));
+   if(quotes.has(n.id))return attr(ref(n.id),M.quote,1);
+   return ref(n.id)
+  }
+  if(k==='fixed'){
+   const v=literal(wire(n.t,n.v),numeric(n.t)?'number':n.t);
+   return v
+  }
   if(k==='empty')return empty(n.t);
   if(k==='total')return total(n);
   if(k==='days')return dateExpr(n);
@@ -319,8 +454,31 @@ function definition(s,track,extras={},sizing=false){
   if(group(n))return product(n);
   const a=expr(n.a[0]),b=expr(n.a[1]);
   if(k==='min'||k==='max')return choose(bin(k==='min'?'lt':'gt',clone(a),clone(b)),a,b);
-  if(k==='fx')return bin('multiply',a,b);
+  if(k==='fx')return bin('multiply',a,structured&&!quotes.has(n.a[1].id)?quoteValue(n,b):b);
   return bin(k,a,b)
+ }
+ if(structured){
+  const requireInput=(inputId,name,test)=>checkAlong(name,test,spec.optional.has(inputId)?[{ids:new Set([inputId])}]:[]);
+  for(const [i,code] of amounts){
+   requireInput(i,'Check '+code+' amount '+(conditions.length+1),validMoney(()=>ref(i),code))
+  }
+  for(const [i,q] of quotes){
+   const path=()=>attr(ref(i),M.quote,0);
+   // A required quote may be named once. Optional paths stay inside their guards.
+   const base=spec.optional.has(i)?path:alias(q.from+' '+q.to+' pair '+(aliases.length+1),path());
+   const pairField=j=>attr(base(),M.pair,j);
+   const direction=node('member',{enumId:M.basis.id,memberId:M.basis.members[1].id});
+   const pair=bin('and',match(pairField(0),q.from),match(pairField(1),q.to));
+   const rate=bin('gt',attr(ref(i),M.quote,1),literal('0'));
+   requireInput(i,'Use a positive '+q.to+' per '+q.from+' quote '+(conditions.length+1),
+    bin('and',pair,bin('and',bin('eq',pairField(2),direction),rate)))
+  }
+  for(const n of spec.lists.filter(n=>cash(n.t))){
+   const itemId=id(),item=()=>extras[n.id].plainMoney?node('item',{itemId}):field(n,itemId,0);
+   const valid=node('filter',{itemId,source:ref(n.id),predicate:validMoney(item,n.t)});
+   requireInput(n.id,'Check every '+n.t+' amount '+(conditions.length+1),
+    bin('eq',node('count',{value:valid}),node('count',{value:ref(n.id)})))
+  }
  }
  let expression=compile(s.root,check.out,[],true);
  if(track){
@@ -340,7 +498,7 @@ function definition(s,track,extras={},sizing=false){
    if(guards.length||spec.absent||spec.optional.size)f.min=0;
    record.fields.push(f);track[p]={id:f.id,t};
    fields.push({fieldId:f.id,expression:value});
-   if(n.k==='total'&&!guards.length){
+   if(n.k==='total'&&!n.fixedRows&&!guards.length){
     // Keep an ordered, Rune-computed breakdown of the rows. No arithmetic
     // is performed in the browser, including when duplicate rows are present.
     const lines={...port(id(),'Amounts by row',t),max:'*'};
@@ -433,7 +591,11 @@ function payload(s,values,extras){
   inputs[x.id]=wire(x.t,values[x.id])
  }
  function supply(n,rows){
-  const {typeId,ids}=extras[n.id];
+  const {typeId,ids,plainMoney}=extras[n.id];
+  if(extras.measures&&cash(n.t)){
+   for(const row of rows)row[0]=measures.amount(n.t,row[0]);
+   if(plainMoney){inputs[n.id]=rows.map(row=>row[0]);return}
+  }
   inputs[n.id]=rows.map(row=>({typeId,fields:Object.fromEntries(ids.map((id,i)=>[id,row[i]]))}))
  }
  const value=n=>n.k==='ref'?inputs[n.id]:wire(n.t,n.v);
@@ -452,6 +614,11 @@ function payload(s,values,extras){
    if(n.adjust!=='none')row.push(wire('percent',p));
    return row
   }))
+ }
+ if(extras.measures){
+  const {amounts,quotes}=extras.measures;
+  for(const [i,code] of amounts)if(i in inputs)inputs[i]=measures.amount(code,inputs[i]);
+  for(const [i,q] of quotes)if(i in inputs)inputs[i]=measures.fx(q.from,q.to,inputs[i]);
  }
  return inputs
 }
@@ -512,6 +679,7 @@ async function run(s,values,expected,status,replay=false,mode='value'){
  const {expectedDraftRevision,definitionHash,id:owner}=current;
  const inputs=payload(s,values,current.extras);
  status('Testing…');
+ if(!replay&&wanted?.present&&cash(info.out))wanted.value=measures.amount(info.out,wanted.value);
  const requestId=id();
  const reply=await api('/api/quick-functions/'+owner+'/playground-run',{expectedDraftRevision,definitionHash,requestId,inputs,expected:wanted});
  const row=reply.run,o=row.outcome;
@@ -535,7 +703,7 @@ async function run(s,values,expected,status,replay=false,mode='value'){
   return parts
  }
  if(!o.present&&!spec.absent||o.present&&o.actual==null)throw Error('A required result was unavailable.');
- const raw=o.present?o.actual:null;
+ const raw=o.present?(cash(info.out)?measures.unpack(info.out,o.actual):o.actual):null;
  return {raw,value:display(info.out,raw,true),hash:o.runeSourceHash,source:reply.source,passed:mode==='zero'?false:reply.passed}
 }
 // Explanatory arithmetic only, after the matching Rune result. Never convert
@@ -640,6 +808,51 @@ function capacity(s,info=inspect(s)){
  try{definition(s,undefined,{},true);if(needsReplay(s))definition(s,{}, {},true);return ''}
  catch(e){return e.message}
 }
-return {previewRate,capacity,places,wholeDays,measure,prepare,operationType,trace,id,types,labels,sign,cmp,math,logic,arity,fresh,blank,at,put,walk,wire,display,inspect,definition,run,numeric,cash,features,group,calendar,payload}
+// Keep canonical type IDs on the original form control, including old drafts.
+function typePicker(original){
+ const all=[...original.options],currencies=all.filter(o=>cash(o.value));
+ if(!currencies.length)return;
+ const label=original.parentElement,group=document.createElement('div');
+ group.className='unitPicker';
+ const kinds=document.createElement('select');
+ kinds.setAttribute('aria-label','Type');
+ for(const o of all)if(!cash(o.value))kinds.add(new Option(o.text,o.value));
+ kinds.add(new Option('Amount','amount'));
+ const names=new Intl.DisplayNames(['en'],{type:'currency'});
+ const choices=currencies.map(o=>[o.value,o.value+' · '+(names.of(o.value)||o.value)]).sort();
+ const filter=document.createElement('input'),codes=document.createElement('select');
+ filter.type='search';filter.placeholder='Search by code or currency name';
+ filter.setAttribute('aria-label','Search currencies');codes.setAttribute('aria-label','Currency');
+ const section=document.createElement('div');section.append('Currency',filter,codes);
+ original.hidden=true;original.style.display='none';original.removeAttribute('required');
+ label.after(group);group.append(kinds,section);
+ const starting=original.value;
+ kinds.value=cash(starting)?'amount':starting;
+ function populate(){
+  const query=filter.value.trim().toLowerCase();
+  const matches=choices.filter(([,text])=>text.toLowerCase().includes(query));
+  codes.replaceChildren(new Option(matches.length?'Choose currency':'No matching currency',''));
+  for(const [id,text] of matches)codes.add(new Option(text,id));
+  if(matches.some(([id])=>id===original.value))codes.value=original.value;
+  else if(matches.length===1)codes.value=matches[0][0];
+ }
+ function sync(){
+  section.hidden=kinds.value!=='amount';section.style.display=section.hidden?'none':'grid';
+  codes.required=!section.hidden;
+  const next=section.hidden?kinds.value:codes.value;
+  // A partial search is not a type change. The visible required select
+  // prevents submission until the choice is complete.
+  if(!next||next===original.value)return;
+  original.value=next;
+  original.dispatchEvent(new Event('change'));
+ }
+ populate();codes.value=cash(starting)?starting:'';
+ section.hidden=kinds.value!=='amount';section.style.display=section.hidden?'none':'grid';codes.required=!section.hidden;
+ filter.oninput=()=>{populate();sync()};
+ filter.onkeydown=ev=>{if(['Enter','ArrowDown'].includes(ev.key)){ev.preventDefault();codes.focus()}};
+ kinds.onchange=()=>{sync();if(!section.hidden)filter.focus()};
+ codes.onchange=sync;
+}
+return {measures,typePicker,previewRate,capacity,places,wholeDays,measure,prepare,operationType,trace,id,types,labels,sign,cmp,math,logic,arity,fresh,blank,at,put,walk,wire,display,inspect,definition,run,numeric,cash,features,group,calendar,payload}
 })();
 if(typeof module!=='undefined')module.exports=BlockKit;

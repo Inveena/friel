@@ -3,14 +3,20 @@
 // consistent set of types. Use the same operator table as completed rules.
 const Placement=(K=>{
  const all=Object.keys(K.types), bool='boolean';
- const comparisons=k=>k==='compare'||K.cmp.includes(k);
- const predicate=k=>comparisons(k)||K.logic.includes(k)||k==='not';
  const valueKey=k=>k==='fixed'||k==='input'||k.startsWith('ref:');
  const family=k=>K.math.slice(0,4).includes(k);
  const word=t=>({number:'a number',string:'text',date:'a date',boolean:'Yes or No',percent:'a percentage'})[t]||'a '+t+' amount';
  const bad=reason=>({ok:false,reason});
  function check(s){
-  const memo=new WeakMap();
+  const memo=new WeakMap(),slots=new Map();
+  // Currency rules depend on equality. Unused codes are interchangeable
+  // during inference, so evaluate one representative for an open slot.
+  const used=new Set(s.inputs.map(i=>i.t));
+  K.walk(s.root,n=>{if(n){used.add(n.t);used.add(n.from);used.add(n.to)}});
+  function matching(types,accept){
+   let unused;
+   return types.filter(t=>K.cash(t)&&!used.has(t)?(unused??=accept(t)):accept(t))
+  }
   function possibilities(n){
    if(!n)return all;
    if(memo.has(n))return memo.get(n);
@@ -37,14 +43,15 @@ const Placement=(K=>{
    return {...root,a}
   }
   function allowed(p){
-   return all.filter(t=>possibilities(atPath(s.root,p,{k:'fixed',t,v:'1',a:[]})).length)
+   if(!slots.has(p))slots.set(p,matching(all,t=>possibilities(atPath(s.root,p,{k:'fixed',t,v:'1',a:[]})).length>0));
+   return slots.get(p)
   }
-  function hint(p,k){
+  function hint(p){
    const parent=p&&K.at(s,p.slice(0,-1)),pos=p.slice(-1),types=allowed(p);
    if(parent?.k==='if'&&pos==='0')return 'If needs a Yes or No answer. Use Compare to check a value.';
    if(parent?.k==='if'&&types.length===1){
     const other=pos==='1'?'Otherwise':'Then';
-    return (predicate(k)&&!parent.a[0]?'Put the comparison in If. ':'')+(pos==='1'?'Then':'Otherwise')+' needs '+word(types[0])+', like '+other+'.'
+    return (pos==='1'?'Then':'Otherwise')+' needs '+word(types[0])+', like '+other+'.'
    }
    if(parent?.k==='and'||parent?.k==='or'||parent?.k==='not')return 'Use a comparison or a Yes / No input here.';
    if(parent?.k==='fx')return pos==='1'?'Use a number for the rate, in '+parent.to+' per '+parent.from+'.':'Use an amount in '+parent.from+'.';
@@ -53,26 +60,22 @@ const Placement=(K=>{
    if(types.length&&types.every(K.numeric))return 'Use a number, percentage or matching amount here.';
    return 'That block does not fit here. Choose a highlighted space.'
   }
-  function candidate(root,p,k){
-   const parent=p&&K.at({root},p.slice(0,-1));
-   if(predicate(k)&&parent?.k==='if'&&p.slice(-1)!=='0'&&!parent.a[0]){
-    const sibling=parent.a[p.endsWith('1')?2:1];
-    if(!sibling||possibilities(sibling).length!==1||possibilities(sibling)[0]!==bool)
-     return bad('Put the condition in If first. Then choose what each answer returns.')
-   }
+  // A branch may return a Boolean expression even while If is still blank.
+  // Check the whole tree for type compatibility regardless of edit order.
+  function candidate(root,p){
    const reason=precision(root);if(reason)return bad(reason);
-   if(!possibilities(root).length)return bad(hint(p,k));
+   if(!possibilities(root).length)return bad(hint(p));
    const state={...s,root},info=K.inspect(state);
    if(info.errors.length)return bad(info.errors[0].msg);
    const issue=K.capacity(state,info);
    return issue?bad(issue):{ok:true,root}
   }
-  function replace(p,n){return candidate(atPath(s.root,p,n),p,n?.k)}
+  function replace(p,n){return candidate(atPath(s.root,p,n),p)}
   function pick(p,k){
    const old=K.at(s,p);
    if(k.startsWith('saved:')){
     const list=s.savedLists?.find(i=>i.id===k.slice(6));
-    if(!list||old)return bad('Choose an empty space for this list.');
+    if(!list||old||(!K.cash(list.t)&&list.t!=='number')||list.fixedRows?.length===0)return bad('Choose an empty space for this list.');
     return replace(p,list)
    }
    if(old?.a.length&&valueKey(k))return bad('Choose a single value to replace, or an empty space.');
@@ -84,16 +87,18 @@ const Placement=(K=>{
      return replace(p,n)
     }
     if(k==='fx'){
-     for(const from of all.filter(K.cash))for(const to of all.filter(K.cash)){
-      if(to!==from&&replace(p,{k,from,to,a:[old,null]}).ok)choices.push({from,to})
+     const from=possibilities(old).filter(K.cash),to=allowed(p).filter(K.cash);
+     for(const x of from){
+      const y=to.find(t=>t!==x);
+      if(y)return replace(p,{k,from:x,to:y,a:[old,null]})
      }
     }else if(!old){
-     choices=allowed(p).filter(t=>(k==='empty'||K.cash(t)||t==='number')&&replace(p,{k,t,a:[]}).ok)
+     choices=matching(allowed(p),t=>(k==='empty'||K.cash(t)||t==='number')&&replace(p,{k,t,a:[]}).ok)
     }
-    return choices.length?{ok:true,choices}:bad(k==='empty'?'Choose No result in a Then or Otherwise outcome.':hint(p,k))
+    return choices.length?{ok:true,choices}:bad(k==='empty'?'Choose No result in a Then or Otherwise outcome.':hint(p))
    }
    if(k==='fixed'||k==='input'){
-    const choices=allowed(p);return choices.length?{ok:true,choices}:bad(hint(p,k))
+    const choices=allowed(p);return choices.length?{ok:true,choices}:bad(hint(p))
    }
    if(k==='compare'){
     const choices=K.cmp.filter(op=>pick(p,op).ok);
@@ -108,7 +113,7 @@ const Placement=(K=>{
    if(from.startsWith(to)||to.startsWith(from))return bad('');
    const a=K.at(s,from),b=K.at(s,to);
    const root=atPath(atPath(s.root,from,b),to,a);
-   return candidate(root,to,a.k)
+   return candidate(root,to)
   }
   return {pick,move,allowed,replace,possibilities}
  }

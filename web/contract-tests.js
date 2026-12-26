@@ -21,7 +21,7 @@ window.FrielContractTests=(()=>{'use strict';
  const status=r=>!r?'Not run':busyStatus(r.status)?'Running…':
    busyRefusal(r)?'Busy · Saved for retry':r.status==='INPUT_ERROR'?(r.comparison?.status==='MATCHES'?'Expected input error confirmed':'Input error'):
    r.conditionEvidence?.matched?'Rejected by the expected rule':
-   r.status==='COMPLETED'&&r.comparison?.status==='NOT_REQUESTED'?'Ran · No expected result':r.status!=='COMPLETED'?(r.status==='REJECTED'?'Rule or input rejected':r.status==='INTERRUPTED'?'Interrupted':r.status==='CANCELLED'?'Cancelled':r.status==='UNAVAILABLE'?'Status unavailable':'Execution failed'):r.schemaVersion==='friel-contract-test-result/1'&&!r.wholeOutput?'Result unavailable':checkingWording(r)?'Checking wording…':r.comparison?.status==='MATCHES'?(r.comparison.method==='WORDING'?'Matched · equivalent wording':'Matched'):r.comparison?.status==='NEEDS_REVIEW'?'Wording needs review':r.comparison?.status==='DIFFERENT'?'Different':'Completed';
+   r.status==='COMPLETED'&&r.comparison?.status==='NOT_REQUESTED'?'Completed':r.status!=='COMPLETED'?(r.status==='REJECTED'?'Rule or input rejected':r.status==='INTERRUPTED'?'Interrupted':r.status==='CANCELLED'?'Cancelled':r.status==='UNAVAILABLE'?'Status unavailable':'Execution failed'):r.schemaVersion==='friel-contract-test-result/1'&&!r.wholeOutput?'Result unavailable':checkingWording(r)?'Checking wording…':r.comparison?.status==='MATCHES'?(r.comparison.method==='WORDING'?'Matched · equivalent wording':'Matched'):r.comparison?.status==='NEEDS_REVIEW'?'Wording needs review':r.comparison?.status==='DIFFERENT'?'Different':'Completed';
  function comparisonView(expected,actual,port,locals,comparison){
   if(comparison?.status==='CHECKING_WORDING'){
    const progress=node('p','Checking wording…','ct-progress');
@@ -90,7 +90,29 @@ window.FrielContractTests=(()=>{'use strict';
        for(const k of Object.keys(options.test.rawValues||{}))if(k===pathKey||k.startsWith(pathKey+'/')||k==='percent:'+pathKey||k.startsWith('percent:'+pathKey+'/'))delete options.test.rawValues[k];
        if(options.expected)for(const k of Object.keys(options.test.expectedChoices))if(k!==stateKey&&(!stateKey||k.startsWith(stateKey+'/')))delete options.test.expectedChoices[k];
       }onchange(pick.value==='value'?(many&&!value?.length?[empty({...p,min:1,max:1},locals)]:(value??empty({...p,min:1},locals)??'')):pick.value==='empty'?[]:undefined,true);};if(chosen!=='value'&&chosen!=='empty'){wrap.append(err);return;}}
-   if((p.max??1)!==1){const list=Array.isArray(value)?value:[];list.forEach((v,i)=>{const row=node('fieldset');row.append(node('legend','Item '+(i+1)));typedInput(row,{...p,min:1,max:1,name:'Item '+(i+1)},locals,v,(next,rebuild)=>{list[i]=next;onchange(clone(list),rebuild);},options,[...path,String(i)],depth+1);row.append(options.action('Remove item',()=>onchange(list.filter((_,n)=>n!==i),true)));wrap.append(row);});if(list.length<Math.min(p.max==='*'?1024:Number(p.max)||1024,1024))wrap.append(options.action('Add item',()=>onchange([...list,empty({...p,min:1,max:1},locals)],true)));wrap.append(err);return;}
+   if((p.max??1)!==1){const list=Array.isArray(value)?value:[];list.forEach((v,i)=>{const row=node('fieldset');row.append(node('legend','Item '+(i+1)));typedInput(row,{...p,min:1,max:1,name:'Item '+(i+1)},locals,v,(next,rebuild)=>{list[i]=next;onchange(clone(list),rebuild);},options,[...path,String(i)],depth+1);row.append(options.action('Remove value',()=>onchange(list.filter((_,n)=>n!==i),true)));wrap.append(row);});if(list.length<Math.min(p.max==='*'?1024:Number(p.max)||1024,1024))wrap.append(options.action('Add value',()=>onchange([...list,empty({...p,min:1,max:1},locals)],true)));wrap.append(err);return;}
+   // Unit and quote direction come from the saved contract. Only the numeric
+   // component is editable. Other record types retain the full field editor.
+   const m=typeof BlockKit!=='undefined'&&BlockKit.measures;
+   const final=options.schema?.executionDefinition?.finalOutput;
+   const resultUnit=options.expected&&!path.length&&!final?.fieldPath?.length?
+    options.schema?.view?.steps?.find(x=>x.occurrenceId===final?.occurrenceId)?.outputUnit:'';
+   const code=p.unit||resultUnit||'';
+   const pair=/^([A-Z]{3}) per ([A-Z]{3})$/.exec(code);
+   if(m&&((decl?.id===m.money.id&&BlockKit.cash(code))||
+      (decl?.id===m.quote.id&&pair&&BlockKit.cash(pair[1])&&BlockKit.cash(pair[2])))){
+    const money=decl.id===m.money.id,field=decl.fields[money?0:1];
+    const current=value?.fields?.[field.id];
+    const pack=v=>money?m.amount(code,v):m.fx(pair[2],pair[1],v);
+    if(current==null||fp(pack(current))===fp(value)){
+     label.append(node('span',' · '+code));
+     const input=node('input');input.inputMode='decimal';input.id=inputId;label.htmlFor=inputId;
+     input.value=current??'';input.disabled=!!options.disabled;input.dataset.valueKey=pathKey;
+     input.setAttribute('aria-describedby',err.id);
+     input.oninput=()=>onchange(input.value===''?undefined:pack(input.value),false);
+     wrap.append(input,err);return
+    }
+   }
    if(decl?.kind==='record'){const record=value?.typeId===decl.id?value:{typeId:decl.id,fields:{}};wrap.classList.add('ct-record');const grid=node('div','','ct-fields');for(const f of decl.fields||[])typedInput(grid,{...f,unit:f.unit||p.unit},locals,record.fields[f.id],(next,rebuild)=>{const fields={...record.fields};if(next===undefined)delete fields[f.id];else fields[f.id]=next;record.fields=fields;onchange({typeId:decl.id,fields},rebuild);},options,[...path,f.id],depth+1);wrap.append(grid,err);return;}
    if(decl?.kind==='choice'){const pick=node('select');pick.append(new Option('Choose an outcome',''));for(const alt of decl.alternatives||[])pick.append(new Option(alt.name||locals.find(d=>d.id===alt.type)?.name||'Alternative',alt.id));const a=decl.alternatives?.find(a=>Object.hasOwn(value?.fields||{},a.id));pick.value=a?.id||'';pick.onchange=()=>{const alt=decl.alternatives.find(a=>a.id===pick.value);onchange(alt?{typeId:decl.id,fields:{[alt.id]:empty({...alt,min:1},locals)}}:undefined,true);};wrap.append(pick);if(a)typedInput(wrap,{...a,min:1,max:1},locals,value.fields[a.id],(next,r)=>onchange({typeId:decl.id,fields:{[a.id]:next}},r),options,[...path,a.id],depth+1);return;}
    const alias=locals.find(t=>t.id===p.type&&t.kind==='typeAlias'&&t.type==='number')?.name;
@@ -301,7 +323,7 @@ window.FrielContractTests=(()=>{'use strict';
    clearTimeout(polling.get(t.testId));polling.delete(t.testId);
    if(t.named&&resultPending(r))polling.set(t.testId,setTimeout(()=>{if(mine===epoch)loadResult(t,view==='result'&&selected===t.testId).catch(e=>{failure=e.message;render();});},450));
    return r;}
-  async function remove(t,restore=false){if(!restore){const d=node('dialog','','ct-dialog');d.append(node('h2','Delete draft?'),node('p','Delete “'+t.name+'” from this list? You can restore it from Deleted tests.'));const a=node('div','','ct-actions');a.append(button('Cancel',()=>d.close()),button('Delete draft',async()=>{d.close();await membershipWrite(t,false);},'ct-danger'));d.append(a);document.body.append(d);d.onclose=()=>d.remove();d.showModal();a.querySelector('button').focus();}else await membershipWrite(t,true);}
+  async function remove(t,restore=false){if(!restore){const d=node('dialog','','ct-dialog');d.append(node('h2','Delete draft?'),node('p','Delete “'+t.name+'” from this list? You can restore it from Deleted tests.'));const a=node('div','','ct-actions');a.append(button('Cancel',()=>d.close()),button('Delete draft',async()=>{d.close();await membershipWrite(t,false);},'ct-danger'));d.append(a);document.body.append(d);d.onclose=()=>d.remove();FrielDialogs.open(d);a.querySelector('button').focus();}else await membershipWrite(t,true);}
   async function membershipWrite(t,restore){const prior=membership().get(t.testId),row=await H.api('/api/workbench/testing-library/'+key(),'POST',{id:t.testId,revision:prior?.revision||0,deleted:!restore,example:{testId:t.testId,id:t.testId,name:t.name,inputs:clone(t.inputs||{}),named:!!t.named,recordedRunId:t.recordedRunId,runId:t.runId,submitted:!!t.submitted}});state.membership=state.membership.filter(r=>r.id!==t.testId);state.membership.push(row);if(restore&&!state.tests.some(e=>e.testId===t.testId))state.tests.push(clone(row.example));lastDeleted=restore?null:t;notice=restore?'Draft restored.':'Draft deleted.';if(!restore&&selected===t.testId){view='list';selected='';result=null;}remember();render();}
   function typed(host,p,locals,value,onchange,options,path=[],depth=0){
    return typedInput(host,p,locals,value,onchange,{...options,schema,action:button},path,depth);
@@ -335,13 +357,15 @@ window.FrielContractTests=(()=>{'use strict';
    
    const editable=!!schema?.fields?.length;
    if(!editable)box.append(node('p','There are no inputs to vary. Enter your own expected result to check the saved calculation.','ct-basis-note'));
-   else if(schema?.readOnlyTerms?.length)box.append(node('h3','Values you can change'));
+
    for(const f of schema?.fields||[]){
     const calendar=calendarPlans.get(f.id);
     if(calendar){
      box.append(node('p','Working days · Monday to Friday'+(calendar.holidays.length?' excluding '+calendar.holidays.join(', '):''),'ct-basis-note'));
      continue
     }
+    const meaning=schema.sourceDefinition?.steps?.find(step=>step.occurrenceId===f.scope)?.scope?.inputDescriptions?.[f.contract.id];
+    if(typeof meaning==='string'&&meaning)box.append(node('p',meaning,'ct-basis-note'));
     typed(box,{...f.contract,name:inputLabel(f,schema),unit:f.unit},f.localTypes||[],t.inputs[f.id],(next,rebuild)=>{if(next===undefined)delete t.inputs[f.id];else t.inputs[f.id]=next;changed(t,{inputs:true});if(rebuild)render();},{id:f.id,test:t,controls:f.controls,disabled:busy||!!t.job||!!t.generating});
    }
    releaseUI?.terms(box,schema?.readOnlyTerms,node,true);
@@ -407,7 +431,7 @@ window.FrielContractTests=(()=>{'use strict';
    label.append(select);host.append(label);
    if(key&&sameScope(t))host.append(node('p','Friel checks this step using any earlier calculations it needs. This local check does not count towards contract approval.','ct-run-hint-text'));
   }
-  function expectation(host,t){const box=node('section','','ct-expected');box.append(node('h2','Expected result'));const choices=node('fieldset');choices.append(node('legend','Optional comparison'));const mode=t.mode||t.expectation?.kind||(t.expectation?'manual':'none');for(const [value,text]of [['none','No comparison'],['manual','Enter expected result'],...(schema.rejectionRules?.length?[['rejection','Expect a rule to reject']]:[]),['inputError','Expect an input error']]){if(value==='none'&&t.replacesTest&&t.expectation)continue;const label=node('label','','ct-radio'),r=node('input');r.type='radio';r.name='ct-outcome';r.value=value;r.checked=mode===value;r.disabled=busy||!!t.job||!!t.generating;r.onchange=()=>{
+  function expectation(host,t){const box=node('section','','ct-expected');box.append(node('h2','Expected result (optional)'));const choices=node('fieldset');choices.append(node('legend','Optional comparison'));const mode=t.mode||t.expectation?.kind||(t.expectation?'manual':'none');for(const [value,text]of [['none','No comparison'],['manual','Enter expected result'],...(schema.rejectionRules?.length?[['rejection','Expect a rule to reject']]:[]),['inputError','Expect an input error']]){if(value==='none'&&t.replacesTest&&t.expectation)continue;const label=node('label','','ct-radio'),r=node('input');r.type='radio';r.name='ct-outcome';r.value=value;r.checked=mode===value;r.disabled=busy||!!t.job||!!t.generating;r.onchange=()=>{
      const raw=t.rawValues??={};
      const keys=Object.keys(raw).filter(key=>(key.startsWith('expected/')||key.startsWith('percent:expected/')));
      if(mode==='manual'&&t.expectation)t.manualDraft={
@@ -427,7 +451,7 @@ window.FrielContractTests=(()=>{'use strict';
      }
      changed(t);render();
     };label.append(r,node('span',text));choices.append(label);}box.append(choices);
-   if(mode==='none')box.append(node('p','Exploratory runs do not count towards approval.'));
+   
    if(mode==='rejection'){
     const label=node('label','Which rule should reject this case?'),select=node('select');
     select.append(new Option('Select a rule',''));
@@ -568,13 +592,15 @@ window.FrielContractTests=(()=>{'use strict';
    const scope=local?scopeLabel(snapshot.testScope,record.sourceDefinition||snapshot.sourceDefinition)+' · Local check only':'Whole contract';
    const checked=record.evidencePlan?.confirmed&&record.comparison?.method!=='WORDING';
    if(busyRefusal(record))issue={message:'Other tests were running. Your inputs and expectation are saved. This attempt earned no coverage.'};
-   const statusLabel=busyRefusal(record)?'Waiting for retry':record.status==='INTERRUPTED'?'Interrupted':caseStatus==='NOT_REQUESTED'?'Ran · No expected result':
+   const statusLabel=busyRefusal(record)?'Waiting for retry':record.status==='INTERRUPTED'?'Interrupted':caseStatus==='NOT_REQUESTED'?'Completed':
     caseStatus==='MATCHES'&&record.status==='INPUT_ERROR'?'Expected input error · No execution':
     caseStatus==='MATCHES'&&record.testSchema?.testScope&&!checked?'Independent review needed':
     caseStatus==='MATCHES'&&record.conditionEvidence?.matched?'Rejected by the expected rule':
     caseStatus==='MATCHES'&&record.testSchema?.testScope?'Matched':undefined;
    const renderedInspector=inspector.render({
     id: 'named-test-inspector', name: t.name || record.name || 'Test result',
+    pendingLabel: record.status==='QUEUED'?'Test queued…':record.status==='RUNNING'?'Running test…':
+      checkingWording(record)&&!outcome?.present?'Checking wording…':'',
     scope, versionLabel: version!=null&&record.sourceHash&&schema?.sourceHash&&record.sourceHash!==schema.sourceHash?'Earlier version '+version:'',
     status: caseStatus, statusLabel, comparison: record.comparison, output: snapshot.finalContract,
     localTypes: snapshot.finalLocalTypes, currencies: snapshot.currencies,
@@ -594,6 +620,22 @@ window.FrielContractTests=(()=>{'use strict';
    });
    const outcomePanel=renderedInspector.querySelector('#named-test-inspector-outcome');
    if(outcomePanel&&completed){
+    if(!record.expectation&&record.status==='COMPLETED'&&outcome?.present){
+     const prompt=node('div','','fr-feedback'),key='friel.review.'+[record.sourceHash,record.testId,record.reportHash||record.runId].join('.');
+     const show=answer=>{
+      prompt.replaceChildren();
+      for(const label of ['Yes','No']){
+       const choice=button(label==='Yes'?'Mark as expected':'Flag unexpected result',()=>{
+        sessionStorage.setItem(key,label);show(label);
+        prompt.querySelector('[aria-pressed=true]').focus({preventScroll:true})
+       });
+       choice.setAttribute('aria-label',choice.textContent);choice.setAttribute('aria-pressed',String(label===answer));prompt.append(choice);
+      }
+      if(answer==='No')prompt.append(button('Enter an expected result',()=>copyRun(t,true)),button('Review rule',()=>location.assign('/?composition='+context().id+'&view=composition&calculationSequence=1')));
+      if(answer==='Yes')prompt.append(node('small','Recorded for this session. Approval is separate.'));
+     };
+     show(sessionStorage.getItem(key));outcomePanel.append(prompt)
+    }
     const explanation=node('section','','ct-explanation');
     explanation.hidden=true;outcomePanel.append(explanation);
     void whyResult(record,explanation).finally(()=>{explanation.hidden=!explanation.childElementCount;});
@@ -669,7 +711,7 @@ window.FrielContractTests=(()=>{'use strict';
    if(record.status!=='COMPLETED'||!record.testSchema)return;
    const output=record.wholeOutput||record.finalOutput;
    if(output?.present===false)host.append(node('p','The rule returned no value. This is distinct from zero or No.'));
-   else if(output?.actual===false)host.append(node('p','This rule returned No.'));
+
    const id=record.definition?.finalOutput?.occurrenceId;
    if(!id||!record.components?.length){
     if(output?.present)host.append(node('p','This record lacks the step details needed to explain the result.','ct-help'));
@@ -697,7 +739,9 @@ window.FrielContractTests=(()=>{'use strict';
      const evaluated=working.output;
      const text=rule.set?.expression?.kind==='if'?old.recordedReason(rule,working,step):
       VisualStudio.fractionText(rule,detail.outcome.actual)||
-      [...new Set([evaluated.formula,evaluated.values,evaluated.result])].join(' = ');
+      (typeof detail.outcome.actual==='boolean'&&/^\([^()]+ = [^()]+\)$/.test(evaluated.values)?
+       'The rule checks whether '+evaluated.formula.replace(/^\(|\)$/g,'').replace(' = ',' equals ')+'. '+evaluated.values.slice(1,-1).replace(' = ',detail.outcome.actual?' equals ':' does not equal ')+'.':
+       [...new Set([evaluated.formula,evaluated.values])].join(' → '));
      if(!text)throw Error('Missing decision');
      const part=node('p',text);
      if(oid===id)host.append(part);
@@ -737,69 +781,50 @@ window.FrielContractTests=(()=>{'use strict';
     }else actions.append(button('Check test status',()=>loadResult(t,true)));
     return;
    }
-   function problem(e){title.textContent=e.message;actions.replaceChildren(button('Try again',refresh));}
+   // Execution and the generated code check finish separately. Keep the
+   // recorded value visible and follow only the proof for this exact run.
+   const outcome=t&&host.querySelector('#named-test-inspector-outcome');
+   const card=outcome&&(outcome.querySelector('.test-result-pair > .test-result-value:last-child')||outcome);
+   const proof=node('span');
+   proof.setAttribute('role','status');
+   function showProof(label,pending=false,failed=false){
+    if(!card)return;
+    if(!label){proof.remove();return}
+    proof.className='ct-proof'+(pending?' ct-progress':failed?' ct-error':'');
+    if(proof.textContent!==label)proof.textContent=label;
+    if(!proof.parentNode)card.append(proof)
+   }
+   if(t&&r.status==='COMPLETED'&&['MATCHES','NOT_REQUESTED'].includes(r.comparison?.status))
+    showProof('Checking verification status…',true);
+   function reset(){panel.className='ct-release';panel.replaceChildren(title,actions);actions.replaceChildren();title.textContent=''}
+   function problem(e){reset();showProof('Verification status unavailable.',false,true);title.textContent=e.message;actions.append(button('Try again',refresh));}
    const refresh=releaseUI.watch(id,active,s=>{
-    actions.replaceChildren();panel.querySelector('.fr-outstanding')?.remove();
-    if(s.definitionHash!==hash){title.textContent='The contract changed. Reopen the current version.';return;}
+    if(s.definitionHash!==hash){reset();showProof('');title.textContent='The contract changed. Reopen the current version.';return;}
     if(!t){
      // The authenticated summary can arrive before individual result details on reopen.
      for(const sample of s.cases)if(sample.ran&&sample.status==='EXPLORATORY'){
       const pending=host.querySelector('[data-pending-test="'+CSS.escape(sample.testId)+'"]');
-      if(pending)pending.textContent='Ran · No expected result';
+      if(pending)pending.textContent='Completed';
      }
     }
     const item=s.cases.find(c=>c.testId===t?.testId);
-    // The contract and test can advance independently. Show the test detail only when it adds information.
-    panel.querySelector('[data-case-rune]')?.remove();
     if(t&&item&&item.rune&&(item.runId!==r.runId||item.reportHash!==r.reportHash)){
+     reset();showProof('');
      title.textContent='This check belongs to a different result. Check the saved test again.';
      actions.append(button('Check test status',()=>loadResult(t,true)));
      return;
     }
-    if(item?.rune&&item.rune!=='NOT_EXECUTED'&&item.status!=='EXPLORATORY'){
-     const detail=item.rune==='TESTED'?'Code verified against this test.':releaseUI.waiting(item.rune)?'Compiling and testing the code…':item.rune==='FAILED'?'The code check failed.':'Code verification pending.';
-     if(detail!==releaseUI.summary(s)||['DIFFERENT','FAILED_RUN'].includes(item.status)){
-      const rune=node('p',detail);rune.dataset.caseRune='true';panel.insertBefore(rune,title);
-     }
-    }
-    if(['FLAGGED','INCOMPLETE'].includes(s.status)){
-     title.textContent=s.detail||releaseUI.summary(s);
-     actions.append(button('Review step',()=>location.assign(releaseUI.review(id,hash))));
-     return;
-    }
-    if(t&&!item){title.textContent='Earlier result · A newer test replaced this case.';return;}
-    const difference=['DIFFERENT','FAILED_RUN'].includes(item?.status);
-    title.textContent=difference?(item.status==='DIFFERENT'?item.difference||'Review the difference':'Review the failed test'):releaseUI.summary(s);
-    const row=s.cases.find(c=>c.testId===s.testId);
-    const later=s.approval&&s.cases.find(c=>c.status==='DIFFERENT'||c.status==='FAILED_RUN');
-    if(later&&!difference)title.textContent+=' · A later result needs review';
-    const act=(label,fn)=>actions.append(button(label,fn,t?'primary':''));
-    if(item?.status==='EXPLORATORY')title.textContent='Ran · No expected result · '+(item.rune==='TESTED'?'Rune matched':releaseUI.waiting(item.rune)?'Compiling and testing the code…':item.rune==='FAILED'?'Rune check failed':'Rune unverified');
-    if(item?.status==='UNVERIFIED')return act('Review expectation and retest',()=>copyRun(t,true));
-    if(t&&r.inputs&&item?.status!=='DIFFERENT')actions.append(button('Reuse inputs',()=>copyRun(t)));
-    if(difference)return act(item.status==='FAILED_RUN'?'Review and retry':'Review difference',()=>copyRun(t,true));
-    if(later)actions.append(button('Review result',()=>openCase(later.testId)));
-    if(['UNCHECKED','UNVERIFIED'].includes(s.status)){
-     if(t&&r.inputs)return;
-     if(row)act('Review test',()=>openCase(row.testId));else act('Add expected test',()=>createTest({}));
-    }else if(['READY','APPROVED','MISSING','INCONSISTENT'].includes(s.status)){
-     if(s.status==='MISSING'){
-      const details=releaseUI.outstanding(s,node,
-       (label,example)=>button(label,()=>suggestedTest(example.id)),
-       step=>button('Review rule in Design Studio',()=>location.assign('/?'+new URLSearchParams({composition:id,calculationSequence:1,view:'composition',workflowStep:step}))));
-      panel.append(details);
-      if(releaseUI.canTest(s))act('Choose test inputs',()=>createTest({}));
-      return;
-     }
-     if(releaseUI.coverage(s).proved.length)panel.append(releaseUI.outstanding(s,node));
-     act(s.status==='APPROVED'?'View approved code':'Review for export',()=>location.assign(releaseUI.review(id,hash)+(s.status==='APPROVED'?'&viewCode=1':'')));
-    }else if(row&&['FAILED','UNTESTED'].includes(s.status)){
-     if(row.message)title.textContent+=' · '+row.message;
-     act('Retry check',async()=>{actions.replaceChildren();title.textContent='Compiling and testing the code…';try{await releaseUI.retry(id,s,row);refresh();}catch(e){problem(e);}});
-    }else if(row&&['UNAVAILABLE','FAILED_RUN','DIFFERENT'].includes(s.status)){
-     act('Review result',()=>openCase(row.testId));
-    }else if(s.status==='NEW'&&s.previous)act('Retest with previous inputs',()=>copyRun({testId:s.previous}));
-    else if(s.status==='NEW')panel.hidden=true;
+    if(t&&!item){reset();showProof('');title.textContent='Earlier result · A newer test replaced this case.';return}
+    if(releaseUI.waiting(item?.rune))showProof(item.rune==='QUEUED'?'Code check queued…':'Verifying generated code…',true);
+    else showProof('');
+    const ctx=context();
+    if(ctx.versionConflict||ctx.saveBeforeRun){reset();title.textContent='Save or reopen the current version before export.';return}
+    panel.className='ct-review-host';
+    window.FrielReview.render({target:panel,id,s,active,refresh,item,
+     definition:{...ctx.definition,contentHash:hash,revision:s.revision},
+     tools:{list:!t,open:openCase,
+      reuse:t&&r.inputs?()=>copyRun(t):null,correct:()=>copyRun(t,true)}
+    });
    },problem);
   }
   async function openCase(id){
@@ -912,7 +937,7 @@ window.FrielContractTests=(()=>{'use strict';
     const run=r.status==='INPUT_ERROR'?'Rejected before execution':r.conditionEvidence?.matched?'Rule rejected as expected':
      r.status==='COMPLETED'?'Ran':r.status==='FAILED'?'Execution failed':status(r);
     const match=r.comparison?.status==='DIFFERENT'?'Expectation differed':r.comparison?.status==='MATCHES'&&r.evidencePlan?.confirmed&&r.comparison?.method!=='WORDING'?'Expectation matched':
-     r.comparison?.status==='MATCHES'?'Independent review required':'Unchecked';
+     r.comparison?.status==='MATCHES'?'Review the comparison':'';
     statement.textContent=[scopeLabel(selection,r.sourceDefinition),run,match,selection.occurrenceId?'Local check only':r.status==='INPUT_ERROR'?'No Rune run':''].filter(Boolean).join(' · ');
     box.prepend(statement);
    }
@@ -978,12 +1003,12 @@ window.FrielContractTests=(()=>{'use strict';
    state.tests.some(x=>x.submitted&&x.replacesTest===t.testId));
   function showList(page){
    const filtered=state.tests.filter(t=>!deleted(t.testId)&&!t.pristine&&!past(t)&&!t.batchId);
-   if(filtered.some(t=>t.submitted)||state.tests.some(past))readiness(page);
+   if(schema?.ready)readiness(page);
    let count=0;
    for(const t of filtered.slice().sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''))){
     row(page,t);count++;
    }
-   if(!count&&!state.tests.some(past))page.append(node('p','No tests yet.','ct-empty'));
+   if(!count&&!state.tests.some(past))page.append(node('p','Run a test to check the contract, or generate draft code now.','ct-empty'));
   }
   function flushDraft(){
    const t=current();
@@ -1001,7 +1026,7 @@ window.FrielContractTests=(()=>{'use strict';
    const parent=adapter.container;parent.classList.add('contract-tests-host');
    const page=node('div','','ct-page');page.id='contract-tests-page';const changedView=view!==rendered?.dataset.mode;
    page.dataset.manual='true';page.dataset.mode=view;rendered=page;
-   const header=node('header','','ct-header'),h=node('h1',({draft:'New test',result:'Test result',list:'Tests',history:'Test history',deleted:'Deleted tests'})[view]||'Tests');
+   const header=node('header','','ct-header'),h=node('h1',({draft:'New test',result:current()?.name||result?.name||'Test result',list:'Tests',history:'Test history',deleted:'Deleted tests'})[view]||'Tests');
    h.id='contract-tests-title';header.append(h);
    if(view==='list'){
     const tools=node('div','','ct-actions');
@@ -1013,7 +1038,7 @@ window.FrielContractTests=(()=>{'use strict';
     header.append(tools);
    }
    page.append(header);
-   const message=node('p',failure||notice||'','ct-notice'+(failure?' ct-error':''));message.setAttribute('role',failure?'alert':'status');message.setAttribute('aria-live','polite');page.append(message);if(lastDeleted&&view==='list')message.append(button('Undo',()=>remove(lastDeleted,true)));if(loading&&!schema)page.append(node('p','Opening the latest contract…'));
+   const message=node('p',failure||(view==='result'&&notice==='Running test…'?'':notice)||'','ct-notice'+(failure?' ct-error':''));message.setAttribute('role',failure?'alert':'status');message.setAttribute('aria-live','polite');page.append(message);if(lastDeleted&&view==='list')message.append(button('Undo',()=>remove(lastDeleted,true)));if(loading&&!schema)page.append(node('p','Opening the latest contract…'));
    if(schema&&!schema.ready&&view==='draft'){const blocked=node('section','','ct-blockers');blocked.append(node('h2','Complete these contract items before running'));for(const b of schema.blockers)blocked.append(node('p',b.message||b.code));if(adapter.back)blocked.append(button('Open Design Studio',adapter.back));page.append(blocked);}
    const t=current();if(view==='draft'&&t){if(t.revision||t.replacesTest)h.textContent=t.replacesTest?'Review test':'Edit test';page.append(button('Back to tests',backToList,'quiet-action'));const card=node('section','','ct-draft'),label=node('label','Test name'),name=node('input');name.value=t.name||'';name.placeholder='Name this test';name.maxLength=120;name.disabled=busy||t.lookupFailure;name.oninput=()=>{t.name=name.value;changed(t);};label.append(name);card.append(label);scopePicker(card,t);if(t.conflict){card.append(node('p','Another tab has newer saved edits. Your local values are retained.','ct-error'),button('Keep my inputs in a new test',()=>createTest(t.inputs)),button('Open saved test',async()=>{const saved=await H.api(base()+'/'+t.testId);Object.assign(t,saved,{sampleOrigin:saved.sampleOrigin,sampleOriginHash:saved.definitionHash,dirty:false,conflict:false});render();}));}if(t.lookupFailure){card.append(node('p','Recorded history is unavailable. Check it before editing or running this test. Your entries are retained.','ct-error'),button('Retry recorded history',load));}else if(t.submitPending||t.uncertain){card.append(node('p','The submitted test needs a status check.'),button('Check submitted test status',()=>check(t)));}else if(schema&&!sameScope(t)){
      card.append(node('p',loading?'Loading inputs for this scope…':'The inputs for this scope are unavailable.'));
@@ -1034,6 +1059,8 @@ window.FrielContractTests=(()=>{'use strict';
     }
     page.append(history);if(adapter.history)Promise.resolve(adapter.history(history,(record)=>{selected=record.scenarioId||record.id;result=record;view='result';render();},record=>{const known=state.tests.find(t=>t.runId===record.runId||t.recordedRunId===record.runId);if(known?.named){loadResult(known,true).catch(e=>{failure=e.message;render();});return;}selected=known?.testId||'';result=record;view='result';render();})).catch(e=>history.append(node('p',e.message,'ct-error')));}
    else showList(page);
+   if(context().kind==='composer-workflow'&&['list','result'].includes(view)&&!page.querySelector('.ct-release,.ct-review-host'))
+    header.append(button('Generate code',()=>document.getElementById('workflow-rune').click(),'primary'));
    const codes=node('datalist');codes.id='ct-currency-options';for(const code of schema?.currencies||[])codes.append(new Option(code,code));page.append(codes);parent.replaceChildren(page);paintValidation();if(t&&view==='draft')paintDraft(t);
    if(changedView){
     const target=page.querySelector('#named-test-inspector-title')||h;
