@@ -1,0 +1,156 @@
+name: Verify and retain unsigned Community 1.0 Windows x64 preview
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-candidate.yml'
+      - 'windows/candidate/**'
+permissions:
+  contents: read
+concurrency:
+  group: windows-candidate-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidate:
+    if: github.event.repository.private == false && github.repository == 'Inveena/friel' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.number == 6 && github.head_ref == 'test/windows-1.0-candidate'
+    runs-on: windows-2025
+    timeout-minutes: 55
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: stage
+    steps:
+      - name: Preserve published bytes
+        working-directory: .
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: Inveena/friel
+          persist-credentials: false
+          ref: c085e12b517a83fe08fe9ae082e2ed0bd405b727
+          path: review
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: Inveena/friel
+          persist-credentials: false
+          ref: e0ed75df3a9bb728de9aa080ef034cbc077f2b2d
+          path: source
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: Inveena/friel
+          persist-credentials: false
+          ref: 746d23e52f0de4d1590d5ef64991ee75137e2eab
+          path: support
+      - name: Verify the 1.0 source and adapt only the Windows host
+        working-directory: .
+        run: |
+          $env:PYTHONUTF8 = 1
+          python -B review/windows/candidate/stage.py source support stage
+          if ($LASTEXITCODE) {throw 'Source mismatch'}
+          Copy-Item review/windows/candidate/browser.cjs,review/windows/candidate/release-test.cjs stage/windows
+          Copy-Item review/windows/candidate/installer.ps1 stage
+      - name: Stage locked public dependencies
+        shell: pwsh
+        run: |
+          $cache = New-Item -Type Directory "$env:RUNNER_TEMP/jars"
+          foreach ($pin in (Get-Content -Raw function-kit/dependencies.lock.json | ConvertFrom-Json)) {
+            $file = Join-Path $cache.FullName (Split-Path $pin.path -Leaf)
+            Invoke-WebRequest ("https://repo.maven.apache.org/maven2/" + $pin.path) -OutFile $file
+            if ((Get-FileHash $file).Hash -ne $pin.sha256) { throw "Unexpected library" }
+          }
+      - name: Build disposable app with pinned x64 runtimes
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,OSArchitecture
+          $env:PYTHONUTF8 = 1
+          $r = 'C:\FrielQA'
+          mkdir $r
+          Invoke-WebRequest 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip' -OutFile "$r\jdk.zip"
+          if ((Get-FileHash "$r\jdk.zip").Hash -ne 'bbebea1469996b276683c9299c227b294f85c847039c82633218186a4ad4fbf2') {throw 'JDK pin'}
+          tar -xf "$r\jdk.zip" -C $r
+          $env:JAVA_HOME = (Get-ChildItem "$r\jdk*" -Directory).FullName
+          $env:Path = "$env:JAVA_HOME\bin;$env:Path"
+          Invoke-WebRequest 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip' -OutFile "$r\py.zip"
+          $env:TEMP = $env:TMP = $r
+          python -B windows/build.py --offline-cache "$env:RUNNER_TEMP/jars" --out "$r\Friel Community" --python-zip "$r\py.zip" --sha256 4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3
+          if ($LASTEXITCODE) {throw 'Packaging failed'}
+          $app = "$r\Friel Community\app"
+          javac --release 21 -encoding UTF-8 -proc:none -cp "$app\classes;$app\kit.jar;$app\application\toolchain\lib\*" -d "$r\proof" tests/ManualWorkflow.java
+          if ($LASTEXITCODE) {throw 'Fixture failed'}
+          Copy-Item windows/qualification.py $r
+          Copy-Item windows/privacy_fixture.py $r
+          Copy-Item windows/browser.cjs,windows/release-test.cjs,windows/browser.py $r
+          Copy-Item (Get-Command node.exe).Source "$r\node.exe"
+          Invoke-WebRequest 'https://registry.npmjs.org/playwright-core/-/playwright-core-1.56.1.tgz' -OutFile "$r\driver.tgz"
+          $pin=[Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData([IO.File]::ReadAllBytes("$r\driver.tgz")))
+          if ($pin -cne 'hutraynyn31F+Bifme+Ps9Vq59hKuUCz7H1kDOcBs+2oGguKkWTU50bBWrtz34OUWmIwpBTWDxaRPXrIXkgvmQ==') {throw 'Browser driver pin'}
+          $dest=New-Item -Type Directory "$r\node_modules\playwright-core" -Force
+          tar -xzf "$r\driver.tgz" -C $dest.FullName --strip-components 1
+      - name: Package the unsigned x64 installer and record its SHA-256
+        id: pin
+        run: |
+          ./installer.ps1
+          $file = 'Friel-Community-1.0.0-Windows-x64.exe'
+          $sha = (Get-FileHash $file).Hash
+          if ((Get-FileHash setup.exe).Hash -ne $sha) {throw 'Test target differs'}
+          "installer=$sha" >> $env:GITHUB_OUTPUT
+          "inventory=$((Get-FileHash windows/installed-files.json).Hash)" >> $env:GITHUB_OUTPUT
+      - name: Check consent, byte inventory and installed launcher
+        shell: powershell
+        run: ./windows/acceptance.ps1
+      - name: Exercise package as a fresh standard user
+        shell: pwsh
+        run: |
+          $r = 'C:\FrielQA'
+          $name = 'FrielTest'
+          $secret = ConvertTo-SecureString ((New-Guid).Guid+'aA4!') -AsPlainText -Force
+          $account = New-LocalUser -Name $name -Password $secret
+          try {
+            Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
+            $cred = [pscredential]::new("$env:COMPUTERNAME\$name",$secret)
+            $proc = Start-Process -FilePath "$r\Friel Community\app\python\python.exe" -ArgumentList '-IBS C:\FrielQA\qualification.py' -Credential $cred -LoadUserProfile -WorkingDirectory $r -Wait -PassThru
+            Get-Content "C:\Users\$name\qualification.txt"
+            if ($proc.ExitCode -ne 0) {throw 'Package test failed'}
+          } finally { Remove-LocalUser -Name $name }
+
+      - name: Bind the tested installer and inventory to this run
+        if: success() && github.event.repository.private == false
+        env:
+          EXPECTED: ${{ steps.pin.outputs.installer }}
+          INVENTORY: ${{ steps.pin.outputs.inventory }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $file = 'Friel-Community-1.0.0-Windows-x64.exe'
+          foreach ($p in @('setup.exe',$file)) {
+            if ((Get-FileHash $p).Hash -ne $env:EXPECTED) {throw 'Installer changed during test'}
+          }
+          if ((Get-FileHash windows/installed-files.json).Hash -ne $env:INVENTORY) {throw 'Inventory changed'}
+          $log = Get-Content -Raw C:\Users\FrielTest\qualification.txt
+          $checks = @('Launch ticket replay refused','Draft, six checks, explicit approval and two approved hashes passed','UI Browser acceptance passed','Full synthetic workspace still private after Rune execution','Package verification passed')
+          foreach ($line in $checks) {if (!$log.Contains($line)) {throw 'Missing qualification proof'}}
+          if ([regex]::Matches($log,'UI Input [0-9.]+ independently verified [0-9.]+').Count -ne 6) {throw 'Missing cases'}
+          New-Item -ItemType Directory retained | Out-Null
+          Copy-Item setup.exe "retained/$file"
+          Copy-Item windows/installed-files.json retained
+          if ((Get-FileHash "retained/$file").Hash -ne $env:EXPECTED -or (Get-FileHash retained/installed-files.json).Hash -ne $env:INVENTORY) {throw 'Retention mismatch'}
+          $receipt = [ordered]@{
+            repository=$env:GITHUB_REPOSITORY; run=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; workflow=$env:GITHUB_SHA
+            source=(git -C ../source rev-parse HEAD); support=(git -C ../support rev-parse HEAD); recipe=(git -C ../review rev-parse HEAD)
+            sourceManifest=(Get-FileHash ../source/SOURCE.sha256).Hash
+            platform=(Get-CimInstance Win32_OperatingSystem).Caption; unsigned=$true; tested='Server 2025 x64'
+            file=$file; bytes=(Get-Item $file).Length; sha256=$env:EXPECTED; inventory=$env:INVENTORY
+            checks=$checks; nativeDesktop=$false
+          }
+          $receipt | ConvertTo-Json | Set-Content -Encoding utf8NoBOM retained/receipt.json
+          Write-Host "TESTED SHA256 $env:EXPECTED"
+      - name: Retain the tested unsigned preview, inventory and receipt
+        if: success() && github.event.repository.private == false
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-x64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: stage/retained/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: false
+          retention-days: 7
+
