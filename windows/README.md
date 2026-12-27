@@ -1,19 +1,21 @@
 # Friel Community for Windows
 
-[Download Windows public beta 2](https://github.com/Inveena/friel/releases/tag/v0.5.4-windows-beta.2) · [First calculation](../QUICKSTART.md) · [Code signing policy](../README.md#code-signing-policy)
+[Windows 1.0.0 preview (unsigned)](https://github.com/Inveena/friel/releases/tag/v1.0.0-windows-preview.1) · [SHA-256 checksums](https://github.com/Inveena/friel/releases/download/v1.0.0-windows-preview.1/SHA256SUMS.txt) · [Code signing policy](../README.md#code-signing-policy)
 
-## Upgrading to Build 20
+## Before you start
 
-Quit Beta 1 and back up your test library before opening Beta 2. The two installations use separate folders and shortcuts but share the library. Run only one at a time. Avoid opening the updated library with Beta 1 because it does not recognise Trash.
+**Unsigned preview for fictional data only.** Installation and functional checks ran on [Windows Server 2025 x64](https://github.com/Inveena/friel/actions/runs/52079929565). Native Windows 11 x64 desktop use, managed PCs, upgrades and rollback remain unverified. SmartScreen may warn or block the installer. Stop if you see a security warning or your organisation blocks installation. Leave Windows protections enabled.
+
+Quit any earlier Friel version and back up your test library before opening this preview. Use a separate standard account for an isolated evaluation. Versions can share the library, so run only one at a time. Keep the original backup separate for use with the [previous unsigned beta](https://github.com/Inveena/friel/releases/tag/v0.5.4-windows-beta.2).
 
 ## Install and open
 
-Use a standard **Windows 11 x64** account on an Intel or AMD computer. Check **Settings → System → About**. This unsigned beta is for fictional examples. Stop if Windows or your organisation displays a security warning. Keep your security settings enabled.
+Check **Settings → System → About** for an Intel or AMD x64 processor. Use a standard user account.
 
 1. Check that the [Microsoft Visual C++ v14 x64 runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) is installed. If the installer reports it missing, obtain it from Microsoft or ask your IT team. You do not need a separate installation of Visual Studio, Docker, Java or Python.
-2. On the release page, open **Assets** and download the file ending in `.exe`. The ZIP files contain source code and notices. If you previously used an engineering build, use a separate account to avoid sharing its test library.
+2. Download [`Friel-Community-1.0.0-Windows-x64.exe`](https://github.com/Inveena/friel/releases/download/v1.0.0-windows-preview.1/Friel-Community-1.0.0-Windows-x64.exe). In PowerShell, run `Get-FileHash -Algorithm SHA256 .\Friel-Community-1.0.0-Windows-x64.exe` in the download folder. Compare the result with the published checksum. Stop if it differs. A matching checksum verifies file integrity. It cannot authenticate the publisher.
 3. Run the installer and read the [Microsoft component terms](Microsoft%20terms.txt). Select **I Agree** only if you accept them. Cancelling exits without installing the app.
-4. Choose **Friel Community Beta 2** in Start. Leave the small Friel window open while using the browser. After installation you can work offline.
+4. Choose **Friel Community 1.0** in Start. Leave the small Friel window open while using the browser. After installation you can work offline.
 5. [Calculate a service fee](../QUICKSTART.md) or [test a collateral threshold](../guide/README.md). Quit from the small window and reopen the app to check your saved work.
 
 If you get stuck, send the warning text, Windows version and the last step you completed to hello@inveena.com. Omit names, local paths, launch addresses and real contracts. [Report security concerns privately](../SECURITY.md).
@@ -24,19 +26,13 @@ Under Contracts or Functions, select **•••** beside Open to rename, duplic
 
 ## Your files
 
-Quit Friel before backing up your test library. Enter `%LOCALAPPDATA%\Friel Community Engineering 08` in File Explorer to find it. Keep it private. The installer refuses to overwrite an existing beta folder.
+Quit Friel before backing up your test library. Enter `%LOCALAPPDATA%\Friel Community Engineering 08` in File Explorer to find it. Keep it private. The installer refuses to overwrite an existing application folder.
 
-To uninstall, quit Friel, remove the **Friel Community Beta 2** shortcut from the Start menu folder (open `shell:programs`) and delete only `%LOCALAPPDATA%\Friel-Build20-Beta2`. Your library remains on the PC.
+To uninstall, quit Friel, remove the **Friel Community 1.0** shortcut from the Start menu folder (open `shell:programs`) and delete only `%LOCALAPPDATA%\Friel-Community-1.0.0`. Your library remains on the PC.
 
 ## Developer build
 
-The [Windows workflow](../.github/workflows/windows.yml) records the pinned x64 JDK, CPython embeddable ZIP and browser driver. Follow its dependency download and digest checks on a disposable Windows build host. Use a short local path. With JDK 21 x64, a build Python interpreter and the 39 locked libraries in `C:\jars`, run from the repository root in PowerShell. Set the ZIP path to your verified copy.
-
-~~~powershell
-python -B windows/build.py --offline-cache C:\jars --python-zip C:\inputs\python.zip --sha256 4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3 --out "C:\trial\Friel Community"
-~~~
-
-The application directory includes its own Python and Java runtimes. The assembler checks the launcher twice. The inventory detects changes but cannot authenticate the publisher. For the beta installer recipe see the companion source archive on the [release page](https://github.com/Inveena/friel/releases/tag/v0.5.4-windows-beta.2).
+The [matching source and notices](https://github.com/Inveena/friel/releases/download/v1.0.0-windows-preview.1/Friel-Community-1.0.0-Windows-x64-sources-notices.zip) include the frozen [Community application](https://github.com/Inveena/friel/tree/e0ed75df3a9bb728de9aa080ef034cbc077f2b2d), Windows host inputs and packaging recipe. The [candidate workflow](https://github.com/Inveena/friel/blob/8bdd2f428ab2f876aa32227312497ef48e4db64f/.github/workflows/windows-candidate.yml) records the staging, dependency checks, consent and installation tests. A rebuild can produce different installer bytes.
 
 ## Isolation and verification
 
@@ -46,4 +42,4 @@ Start from the desktop. A short-lived, one-use fragment is exchanged for an inde
 
 The standard AppContainer worker can still read unrelated resources deliberately shared with all app packages. The test for this is a positive control. It must also demonstrate denial for the new protected library beneath that same shared parent.
 
-The read-only workflow checks the published installer separately from newly compiled source. It exercises fresh packages on Windows Server x64 and Windows 11 Arm with x64 emulation, including both Rune profiles, browser tests, stale approvals and privacy checks. A clean native Windows 11 x64 machine and a managed PC still need human testing. See the [release checklist](../RELEASE.md).
+The separate repository workflow checks the historical beta installer and builds source on Windows Server x64 and Windows 11 Arm with x64 emulation. Neither establishes native Windows 11 x64 desktop compatibility for this preview.

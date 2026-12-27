@@ -8,11 +8,11 @@
 
 | Platform | How to start |
 | --- | --- |
-| **Windows 11 · Intel or AMD x64** | [Download the unsigned Windows beta 2](https://github.com/Inveena/friel/releases/tag/v0.5.4-windows-beta.2) · [Installation and removal](windows/README.md) |
+| **Windows · Intel or AMD x64** | [Windows 1.0.0 preview (unsigned)](https://github.com/Inveena/friel/releases/tag/v1.0.0-windows-preview.1) · [Installation and removal](windows/README.md) |
 | **Mac · Apple silicon · macOS 27.2 deployment target** | [Download Mac 1.0.0](https://github.com/Inveena/friel/releases/tag/v1.0.0) · [Installation and removal](https://github.com/Inveena/friel/blob/v1.0.0/MAC.md) |
 | **Any browser** | [See the worked example](guide/README.md) without installing anything. |
 
-> **Use fictional data only.** Mac 1.0.0 is signed and notarised. It was tested on macOS 27.3.1. Native use on 27.2 remains unverified. The Windows beta is unsigned. Stop if you see a security warning and keep your protections enabled. Read the [code signing policy](#code-signing-policy).
+> **Use fictional data only.** Mac 1.0.0 is signed and notarised. It was tested on macOS 27.3.1. Native use on 27.2 remains unverified. The Windows preview is unsigned and was tested on Windows Server 2025 x64. Native Windows 11 x64 desktop use remains unverified. Stop if you see a security warning and keep your protections enabled. Read the [code signing policy](#code-signing-policy).
 
 ## When does a shortfall trigger a payment?
 
@@ -96,7 +96,7 @@ The original Friel Community code is offered under the [Apache License 2.0](LICE
 
 Mac 1.0.0 is signed by Inveena Limited and notarised by Apple.
 
-This Windows beta is **unsigned**. We are seeking free signing for future builds. The following attribution applies only to future releases explicitly identified as signed through the programme.
+The Windows 1.0.0 preview is **unsigned**. We are seeking free signing for future builds. The following attribution applies only to future releases explicitly identified as signed through the programme.
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org/).
 
