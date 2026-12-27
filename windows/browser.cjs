@@ -111,11 +111,25 @@ async function main(){
   }
   const ready=await status();assert.equal(ready.status,'READY');assert.equal(ready.cases.length,6);
   await p.goto(url);await by('+ Add step').waitFor();await settle();await q('#workflow-rune').click();
-  await by('Approve for export').or(by('Review for export')).first().waitFor({timeout:90000});
-  if(!await by('Approve for export').isVisible())await click('Review for export');
-  await by('Approve for export').waitFor();await locked();mark('Verified but unapproved export blocked');
-  await click('Approve for export');await by('Export code').waitFor({timeout:90000});
+  // viewCode first paints the review controls, then replaces them with the async preview.
+  // Wait for that preview before navigating back to the stable review.
+  const review=q('#export-host .f-code').getByRole('button',{name:'Review for export',exact:true});
+  await review.waitFor({timeout:90000});
+  assert((await q('#export-host .f-program').textContent()).trim());
+  await locked();mark('Verified preview available, approved download blocked');
+  await review.click();
+  const approve=q('#export-host .fr-release').getByRole('button',{name:'Approve for export',exact:true});
+  await approve.waitFor({timeout:90000});
+  const current=await status();
+  assert.equal(current.status,'READY');
+  assert.match(ready.definitionHash,/^[a-f0-9]{64}$/);
+  assert.equal(current.definitionHash,ready.definitionHash);
+  assert.equal(current.evidenceHash,ready.evidenceHash);
+  await approve.click();await by('Export code').waitFor({timeout:90000});
   const approved=await status();assert.equal(approved.status,'APPROVED');
+  assert.equal(approved.definitionHash,ready.definitionHash);
+  assert.equal(approved.approval.definitionHash,ready.definitionHash);
+  assert.match(approved.approval.sourceHash,/^[a-f0-9]{64}$/);
   for(let i=0;i<2;i++){
    if(i){await p.reload();await by('Export code').waitFor({timeout:90000})}
    const [d]=await Promise.all([p.waitForEvent('download',{timeout:60000}),click('Export code')]);
