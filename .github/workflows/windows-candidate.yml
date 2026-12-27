@@ -1,4 +1,4 @@
-name: Community 1.0 Windows candidate
+name: Verify and retain unsigned Community 1.0 Windows x64 preview
 on:
   pull_request:
     branches: [main]
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   candidate:
-    if: github.event.repository.private == false && github.repository == 'Inveena/friel' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.repository.private == false && github.repository == 'Inveena/friel' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.number == 6 && github.head_ref == 'test/windows-1.0-candidate'
     runs-on: windows-2025
     timeout-minutes: 55
     defaults:
@@ -25,16 +25,19 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          repository: Inveena/friel
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: c085e12b517a83fe08fe9ae082e2ed0bd405b727
           path: review
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          repository: Inveena/friel
           persist-credentials: false
           ref: e0ed75df3a9bb728de9aa080ef034cbc077f2b2d
           path: source
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          repository: Inveena/friel
           persist-credentials: false
           ref: 746d23e52f0de4d1590d5ef64991ee75137e2eab
           path: support
@@ -84,7 +87,14 @@ jobs:
           $dest=New-Item -Type Directory "$r\node_modules\playwright-core" -Force
           tar -xzf "$r\driver.tgz" -C $dest.FullName --strip-components 1
       - name: Package the unsigned x64 installer and record its SHA-256
-        run: ./installer.ps1
+        id: pin
+        run: |
+          ./installer.ps1
+          $file = 'Friel-Community-1.0.0-Windows-x64.exe'
+          $sha = (Get-FileHash $file).Hash
+          if ((Get-FileHash setup.exe).Hash -ne $sha) {throw 'Test target differs'}
+          "installer=$sha" >> $env:GITHUB_OUTPUT
+          "inventory=$((Get-FileHash windows/installed-files.json).Hash)" >> $env:GITHUB_OUTPUT
       - name: Check consent, byte inventory and installed launcher
         shell: powershell
         run: ./windows/acceptance.ps1
@@ -102,4 +112,45 @@ jobs:
             Get-Content "C:\Users\$name\qualification.txt"
             if ($proc.ExitCode -ne 0) {throw 'Package test failed'}
           } finally { Remove-LocalUser -Name $name }
+
+      - name: Bind the tested installer and inventory to this run
+        if: success() && github.event.repository.private == false
+        env:
+          EXPECTED: ${{ steps.pin.outputs.installer }}
+          INVENTORY: ${{ steps.pin.outputs.inventory }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $file = 'Friel-Community-1.0.0-Windows-x64.exe'
+          foreach ($p in @('setup.exe',$file)) {
+            if ((Get-FileHash $p).Hash -ne $env:EXPECTED) {throw 'Installer changed during test'}
+          }
+          if ((Get-FileHash windows/installed-files.json).Hash -ne $env:INVENTORY) {throw 'Inventory changed'}
+          $log = Get-Content -Raw C:\Users\FrielTest\qualification.txt
+          $checks = @('Launch ticket replay refused','Draft, six checks, explicit approval and two approved hashes passed','UI Browser acceptance passed','Full synthetic workspace still private after Rune execution','Package verification passed')
+          foreach ($line in $checks) {if (!$log.Contains($line)) {throw 'Missing qualification proof'}}
+          if ([regex]::Matches($log,'UI Input [0-9.]+ independently verified [0-9.]+').Count -ne 6) {throw 'Missing cases'}
+          New-Item -ItemType Directory retained | Out-Null
+          Copy-Item setup.exe "retained/$file"
+          Copy-Item windows/installed-files.json retained
+          if ((Get-FileHash "retained/$file").Hash -ne $env:EXPECTED -or (Get-FileHash retained/installed-files.json).Hash -ne $env:INVENTORY) {throw 'Retention mismatch'}
+          $receipt = [ordered]@{
+            repository=$env:GITHUB_REPOSITORY; run=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; workflow=$env:GITHUB_SHA
+            source=(git -C ../source rev-parse HEAD); support=(git -C ../support rev-parse HEAD); recipe=(git -C ../review rev-parse HEAD)
+            sourceManifest=(Get-FileHash ../source/SOURCE.sha256).Hash
+            platform=(Get-CimInstance Win32_OperatingSystem).Caption; unsigned=$true; tested='Server 2025 x64'
+            file=$file; bytes=(Get-Item $file).Length; sha256=$env:EXPECTED; inventory=$env:INVENTORY
+            checks=$checks; nativeDesktop=$false
+          }
+          $receipt | ConvertTo-Json | Set-Content -Encoding utf8NoBOM retained/receipt.json
+          Write-Host "TESTED SHA256 $env:EXPECTED"
+      - name: Retain the tested unsigned preview, inventory and receipt
+        if: success() && github.event.repository.private == false
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-x64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: stage/retained/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: false
+          retention-days: 7
 
