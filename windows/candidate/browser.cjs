@@ -60,12 +60,13 @@ async function main(){
   };
   await reopen();
   async function completeSixCases(){
+    let completed=0;
     for(const [n,want] of [[10,10],[9.99,0],[10.01,0],[0,0],[20,0],[100,0]]){
       await p.goto(url);await q('#workflow-test:visible').click();
       const value=q('.ct-inputs input[data-value-key]:visible');
       const add=p.getByRole('button',{name:'New test',exact:true});
-      await value.or(add).first().waitFor({timeout:90000});
-      if(!await value.isVisible())await add.click();
+      // The first visit creates a draft after loading. The disabled header button is transient.
+      if(completed>0)await add.click();
       await value.waitFor();assert.equal(await value.count(),1);
       const name='Input '+n;await q('.ct-draft input[placeholder="Name this test"]').fill(name);
       await value.fill(String(n));await q('input[name=ct-outcome][value=manual]').check();
@@ -82,9 +83,10 @@ async function main(){
       }while(Date.now()<deadline);
       assert.equal(row?.rune,'TESTED');assert.equal(row.status,'TESTED');
       assert.equal(row.wholeOutput.present,true);assert.equal(Number(row.wholeOutput.actual),want);
+      completed++;
       mark(name+' independently verified '+want)
     }
-    await reopen()
+    assert.equal(completed,6);await reopen()
   }
   await require('./release-test.cjs')(p,{status,locked,completeSixCases,reopen});
   mark('Draft, six checks, explicit approval and two approved hashes passed');
