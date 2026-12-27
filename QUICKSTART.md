@@ -1,6 +1,6 @@
 # Your first calculation
 
-Open the [Windows beta](windows/README.md) or the [Mac beta](MAC.md). Keep Friel running. On Windows, keep the browser tab open too. Use fictional data only.
+Open the [unsigned Windows 1.0.0 preview](https://github.com/Inveena/friel/releases/tag/v1.0.0-windows-preview.1) or the [Mac 1.0.0 release](https://github.com/Inveena/friel/releases/tag/v1.0.0). Keep Friel running. On Windows, keep the browser tab open too. Use fictional data only.
 
 ## A service fee
 
@@ -9,7 +9,11 @@ Open the [Windows beta](windows/README.md) or the [Mac beta](MAC.md). Keep Friel
 3. Add a Determine step to open Function Builder. Select Visits from Previous results. Multiply it by a fixed USD 4. Name the output Fee. Apply the step and choose Fee as the contract result.
 4. Open Tests. For three visits expect USD 12. Try zero visits too. Check the working and whether code verification finishes. After an interruption reopen Tests and use Retry check if offered.
 
-The calculation runs first. Friel also compiles and executes the generated Rune to check the same inputs. Comparing both with an independently predicted outcome helps catch a mistaken rule. Review the source wording yourself. Use View code to review eligible tests before approval and export.
+The calculation runs first. Friel also compiles and executes the generated Rune to check the same inputs. Comparing both with an independently predicted outcome helps catch a mistaken rule. Review the source wording yourself. Recording expected results is optional.
+
+You can view Rune and download an unapproved draft of any valid saved contract without running a test.
+
+To download an approved package, run at least one successful whole-contract test that the generated Rune reproduces for this saved version. Resolve any outstanding failures or mismatches, then select **Approve for export**. Download the approved package separately.
 
 ## Keeping your work
 

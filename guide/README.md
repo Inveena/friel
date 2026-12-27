@@ -2,7 +2,7 @@
 
 [Back to Friel](../README.md) · [Try a simpler calculation](../QUICKSTART.md)
 
-Follow these screenshots without installing anything. To build along, open the [Windows beta](../windows/README.md) or the [Mac beta](../MAC.md) and allow extra time. All facts are fictional.
+Follow these screenshots without installing anything. To build along, open the [unsigned Windows 1.0.0 preview](https://github.com/Inveena/friel/releases/tag/v1.0.0-windows-preview.1) or the [Mac 1.0.0 release](https://github.com/Inveena/friel/releases/tag/v1.0.0) and allow extra time. All facts are fictional.
 
 > Pay the full shortfall if it reaches USD 100. Pay nothing during a dispute.
 
@@ -26,7 +26,7 @@ Add another Determine step. Use Disputed and Shortfall from Previous results. St
 
 ## Minute 4 · Test the boundary
 
-Open **Tests → New test**. Keep Posted at USD 150. Enter your expected payment before running each example.
+Open **Tests → New test**. Keep Posted at USD 150. Predict the payment before running each example. Recording your expectation in Friel is optional.
 
 | Exposure | Disputed | Expected Call | Reason |
 | ---: | :---: | ---: | --- |
@@ -41,4 +41,6 @@ Open **Explain** for the first test. Follow the shortfall through to Call. The t
 
 ![Boundary test in the fictional collateral example](call-Boundary.png)
 
-Check that the generated Rune also ran and matched. A calculated answer alone cannot establish this. If the check is incomplete or results disagree, stop before approval. Even a successful match requires a separate review against the wording. See [what verification means](../README.md#what-verification-means).
+You can view Rune and download an unapproved draft of any valid saved contract without running a test.
+
+To download an approved package, run at least one successful whole-contract test that the generated Rune reproduces for this saved version. Resolve any outstanding failures or mismatches, then select **Approve for export**. Download the approved package separately. Check the rule against the wording even when the results match. See [what verification means](../README.md#what-verification-means).

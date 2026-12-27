@@ -26,7 +26,7 @@ Suppose a contract requires the full shortfall to be paid once it reaches USD 10
 
 1. **Observe** records exposure, the amount posted and whether there is a dispute.
 2. **Determine** calculates the shortfall. A second step applies the dispute and threshold rules.
-3. **Test** the three cases above. Enter your expected payment first, then compare it with the result.
+3. **Test** the three cases above. Predict the payment, then compare it with the result. Recording an expected result in Friel is optional.
 
 ![Function Builder showing the dispute exception and the USD 100 threshold](guide/Call.png)
 
@@ -43,7 +43,11 @@ Suppose a contract requires the full shortfall to be paid once it reaches USD 10
 
 ## What verification means
 
-Friel independently compiles and runs the generated Rune code with your test inputs. A successful comparison shows that the two calculations agree on those cases. You still need to check the rule against the agreement and decide which other cases matter. A preview alone cannot qualify code for export.
+Friel independently compiles and runs the generated Rune code with your test inputs. A successful comparison shows that the two calculations agree on those cases. You still need to check the rule against the agreement and decide which other cases matter.
+
+You can view Rune and download an unapproved draft of any valid saved contract without running a test.
+
+To download an approved package, run at least one successful whole-contract test that the generated Rune reproduces for this saved version. Resolve any outstanding failures or mismatches, then select **Approve for export**. Download the approved package separately.
 
 ## Privacy and offline use
 
