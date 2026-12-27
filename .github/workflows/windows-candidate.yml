@@ -1,0 +1,105 @@
+name: Community 1.0 Windows candidate
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-candidate.yml'
+      - 'windows/candidate/**'
+permissions:
+  contents: read
+concurrency:
+  group: windows-candidate-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidate:
+    if: github.event.repository.private == false && github.repository == 'Inveena/friel' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2025
+    timeout-minutes: 55
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: stage
+    steps:
+      - name: Preserve published bytes
+        working-directory: .
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: review
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: e0ed75df3a9bb728de9aa080ef034cbc077f2b2d
+          path: source
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: 746d23e52f0de4d1590d5ef64991ee75137e2eab
+          path: support
+      - name: Verify the 1.0 source and adapt only the Windows host
+        working-directory: .
+        run: |
+          $env:PYTHONUTF8 = 1
+          python -B review/windows/candidate/stage.py source support stage
+          if ($LASTEXITCODE) {throw 'Source mismatch'}
+          Copy-Item review/windows/candidate/browser.cjs,review/windows/candidate/release-test.cjs stage/windows
+          Copy-Item review/windows/candidate/installer.ps1 stage
+      - name: Stage locked public dependencies
+        shell: pwsh
+        run: |
+          $cache = New-Item -Type Directory "$env:RUNNER_TEMP/jars"
+          foreach ($pin in (Get-Content -Raw function-kit/dependencies.lock.json | ConvertFrom-Json)) {
+            $file = Join-Path $cache.FullName (Split-Path $pin.path -Leaf)
+            Invoke-WebRequest ("https://repo.maven.apache.org/maven2/" + $pin.path) -OutFile $file
+            if ((Get-FileHash $file).Hash -ne $pin.sha256) { throw "Unexpected library" }
+          }
+      - name: Build disposable app with pinned x64 runtimes
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,OSArchitecture
+          $env:PYTHONUTF8 = 1
+          $r = 'C:\FrielQA'
+          mkdir $r
+          Invoke-WebRequest 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip' -OutFile "$r\jdk.zip"
+          if ((Get-FileHash "$r\jdk.zip").Hash -ne 'bbebea1469996b276683c9299c227b294f85c847039c82633218186a4ad4fbf2') {throw 'JDK pin'}
+          tar -xf "$r\jdk.zip" -C $r
+          $env:JAVA_HOME = (Get-ChildItem "$r\jdk*" -Directory).FullName
+          $env:Path = "$env:JAVA_HOME\bin;$env:Path"
+          Invoke-WebRequest 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip' -OutFile "$r\py.zip"
+          $env:TEMP = $env:TMP = $r
+          python -B windows/build.py --offline-cache "$env:RUNNER_TEMP/jars" --out "$r\Friel Community" --python-zip "$r\py.zip" --sha256 4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3
+          if ($LASTEXITCODE) {throw 'Packaging failed'}
+          $app = "$r\Friel Community\app"
+          javac --release 21 -encoding UTF-8 -proc:none -cp "$app\classes;$app\kit.jar;$app\application\toolchain\lib\*" -d "$r\proof" tests/ManualWorkflow.java
+          if ($LASTEXITCODE) {throw 'Fixture failed'}
+          Copy-Item windows/qualification.py $r
+          Copy-Item windows/privacy_fixture.py $r
+          Copy-Item windows/browser.cjs,windows/release-test.cjs,windows/browser.py $r
+          Copy-Item (Get-Command node.exe).Source "$r\node.exe"
+          Invoke-WebRequest 'https://registry.npmjs.org/playwright-core/-/playwright-core-1.56.1.tgz' -OutFile "$r\driver.tgz"
+          $pin=[Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData([IO.File]::ReadAllBytes("$r\driver.tgz")))
+          if ($pin -cne 'hutraynyn31F+Bifme+Ps9Vq59hKuUCz7H1kDOcBs+2oGguKkWTU50bBWrtz34OUWmIwpBTWDxaRPXrIXkgvmQ==') {throw 'Browser driver pin'}
+          $dest=New-Item -Type Directory "$r\node_modules\playwright-core" -Force
+          tar -xzf "$r\driver.tgz" -C $dest.FullName --strip-components 1
+      - name: Package the unsigned x64 installer and record its SHA-256
+        run: ./installer.ps1
+      - name: Check consent, byte inventory and installed launcher
+        shell: powershell
+        run: ./windows/acceptance.ps1
+      - name: Exercise package as a fresh standard user
+        shell: pwsh
+        run: |
+          $r = 'C:\FrielQA'
+          $name = 'FrielTest'
+          $secret = ConvertTo-SecureString ((New-Guid).Guid+'aA4!') -AsPlainText -Force
+          $account = New-LocalUser -Name $name -Password $secret
+          try {
+            Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
+            $cred = [pscredential]::new("$env:COMPUTERNAME\$name",$secret)
+            $proc = Start-Process -FilePath "$r\Friel Community\app\python\python.exe" -ArgumentList '-IBS C:\FrielQA\qualification.py' -Credential $cred -LoadUserProfile -WorkingDirectory $r -Wait -PassThru
+            Get-Content "C:\Users\$name\qualification.txt"
+            if ($proc.ExitCode -ne 0) {throw 'Package test failed'}
+          } finally { Remove-LocalUser -Name $name }
+
